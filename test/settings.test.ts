@@ -69,6 +69,22 @@ describe("resolveChannelConfig", () => {
     expect(next.smtp.password).toBe("keep-me");
   });
 
+  it("trims whitespace around a saved SMTP password", () => {
+    const stored = applySettingsPatch(emptyStored(), { smtp: { password: "  pass \n" } });
+    expect(stored.smtp.password).toBe("pass");
+    expect(resolveChannelConfig(stored, env({})).smtp.password).toBe("pass");
+  });
+
+  it("trims a legacy stored password at resolve time", () => {
+    const stored = emptyStored();
+    stored.smtp.host = "smtp.example.com";
+    stored.smtp.user = "u@example.com";
+    stored.smtp.password = " pass\t";
+    const cfg = resolveChannelConfig(stored, env({}));
+    expect(cfg.smtp.password).toBe("pass");
+    expect(cfg.smtpReady).toBe(true);
+  });
+
   it("is not ready (mock) when nothing is configured", () => {
     const cfg = resolveChannelConfig(null, env());
     expect(cfg.smtpReady).toBe(false);

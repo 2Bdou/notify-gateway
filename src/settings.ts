@@ -120,7 +120,7 @@ export function applySettingsPatch(stored: StoredSettings, patch: SettingsPatch)
     if (patch.smtp.to !== undefined) smtp.to = patch.smtp.to.trim();
     if (patch.smtp.clearPassword) smtp.password = "";
     else if (patch.smtp.password !== undefined && patch.smtp.password !== "") {
-      smtp.password = patch.smtp.password;
+      smtp.password = patch.smtp.password.trim();
     }
   }
   if (patch.telegram) {
@@ -152,7 +152,7 @@ export function resolveChannelConfig(stored: StoredSettings | null, env: Env): C
     host: pick(stored?.smtp.host, fallback.smtp.host),
     port: pick(stored?.smtp.port, fallback.smtp.port) || "587",
     user: pick(stored?.smtp.user, fallback.smtp.user),
-    password: smtpPassword,
+    password: smtpPassword.trim(),
     from: pick(stored?.smtp.from, fallback.smtp.from),
     to: pick(stored?.smtp.to, fallback.smtp.to),
   };
