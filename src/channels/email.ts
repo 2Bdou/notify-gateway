@@ -3,6 +3,7 @@ import type { SmtpConfig } from "../settings";
 import type { ChannelResult, NotifyPayload } from "../types";
 import { withRetry } from "../rate-limit";
 import { emailHtml, emailSubject, emailText } from "./format";
+import { parseAuthMechanisms, pickAuthMechanism } from "./smtp-auth";
 
 export async function sendEmail(smtp: SmtpConfig, ready: boolean, payload: NotifyPayload): Promise<ChannelResult> {
   if (!ready) {
@@ -63,7 +64,7 @@ async function smtpSend(smtp: SmtpConfig, mail: Mail): Promise<string> {
     { secureTransport: secure ? "on" : "starttls", allowHalfOpen: false },
   );
 
-  const reader = socket.readable.getReader();
+  let reader = socket.readable.getReader();
   let writer = socket.writable.getWriter();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -106,24 +107,49 @@ async function smtpSend(smtp: SmtpConfig, mail: Mail): Promise<string> {
   try {
     await expect([220]);
     await send(`EHLO notify-gateway`);
-    await expect([250]);
+    let ehlo = await expect([250]);
 
     if (!secure) {
       await send("STARTTLS");
       await expect([220]);
-      writer.releaseLock();
+      try {
+        reader.releaseLock();
+      } catch {
+        /* the pre-TLS reader is closed by startTls() */
+      }
       const tls = socket.startTls();
       writer = tls.writable.getWriter();
+      reader = tls.readable.getReader();
       await send(`EHLO notify-gateway`);
-      await expect([250]);
+      ehlo = await expect([250]);
     }
 
-    await send("AUTH LOGIN");
-    await expect([334]);
-    await send(b64(smtp.user));
-    await expect([334]);
-    await send(b64(smtp.password));
-    await expect([235]);
+    const mechanisms = parseAuthMechanisms(ehlo.text);
+    const mechanism = pickAuthMechanism(mechanisms);
+    if (!mechanism) {
+      throw new Error(
+        `SMTP 服务器不支持 AUTH PLAIN/LOGIN（服务器广播：${mechanisms.join(", ") || "无 AUTH"}）`,
+      );
+    }
+
+    if (mechanism === "PLAIN") {
+      const token = b64(`\0${smtp.user}\0${smtp.password}`);
+      await send(`AUTH PLAIN ${token}`);
+      const res = await readCode();
+      if (res.code === 334) {
+        await send(token);
+        await expect([235]);
+      } else if (res.code !== 235) {
+        throw new Error(`SMTP ${res.text}`);
+      }
+    } else {
+      await send("AUTH LOGIN");
+      await expect([334]);
+      await send(b64(smtp.user));
+      await expect([334]);
+      await send(b64(smtp.password));
+      await expect([235]);
+    }
 
     await send(`MAIL FROM:<${extractAddr(mail.from)}>`);
     await expect([250]);
@@ -150,7 +176,11 @@ async function smtpSend(smtp: SmtpConfig, mail: Mail): Promise<string> {
 }
 
 function b64(value: string): string {
-  return btoa(value);
+  // SASL strings are UTF-8; btoa() alone throws on anything outside Latin-1.
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 function extractAddr(value: string): string {
