@@ -14,9 +14,9 @@
 - `POST /api/notify` 结构化上报，支持 `level=partial` 和多账号混合状态
 - 请求通道与项目开关取交集后再发送
 - 任务写入 D1，后台可按项目、发送状态、时间筛选；支持勾选批量删除、单条删除，并下载 CSV
-- IP 60 次/分钟、项目 120 次/分钟限流；正文不超过 5000 字
-- 邮件和 Telegram 失败自动重试 3 次
-- 后台「设置」页配置整站 SMTP / Telegram，改完立即生效
+- IP 60 次/分钟、项目 120 次/分钟限流（可用 `RATE_LIMIT_IP` / `RATE_LIMIT_PROJECT` 调整）；正文不超过 5000 字
+- 邮件失败最多尝试 2 次，Telegram 最多尝试 3 次
+- 后台「设置」页配置整站 SMTP / Telegram，保存后通常立即生效（KV 全球同步可能有短暂延迟）
 - 本地没配 SMTP / Bot 时走 mock，接口和后台仍可完整演示
 
 ## 本地运行
@@ -27,7 +27,7 @@ cp .dev.vars.example .dev.vars
 npm run dev
 ```
 
-打开 http://127.0.0.1:43147/setup 创建管理员。需要真发信时，到后台 **设置** 填写 SMTP / Telegram，对外域名只填 `notify.example.com`。然后新建项目，在详情页复制 `NOTIFY_URL` 和 `NOTIFY_TOKEN`。
+打开 http://127.0.0.1:43147/setup 创建管理员（密码 8–128 字符）。需要真发信时，到后台 **设置** 填写 SMTP / Telegram，对外域名只填 `notify.example.com`。然后新建项目，在详情页复制 `NOTIFY_URL` 和 `NOTIFY_TOKEN`。
 
 ```bash
 export NOTIFY_URL=http://127.0.0.1:43147/api/notify
@@ -43,11 +43,11 @@ npm test
 
 ## 部署到 Cloudflare
 
-SMTP / Telegram 仍然在上线后的 **设置** 页填写。部署时只需要 `JWT_SECRET` 和 `KEY_HMAC_SECRET`。
+SMTP / Telegram 仍然在上线后的 **设置** 页填写。应用运行只需要 `JWT_SECRET` 和 `KEY_HMAC_SECRET`；CI 部署另需 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`（见方式 B）。
 
 ### 方式 A：一键按钮（要公开的 GitHub / GitLab 仓库）
 
-Cloudflare 的按钮只认 `github.com` / `gitlab.com` 的**公开**仓库，会自动：克隆到你的账号、创建 KV + D1、跑 Workers Builds。当前这份如果只在 Cursor Origin 私有仓，按钮点不开，先把代码推到 GitHub 再把下面 URL 换成你的仓库地址。
+Cloudflare 的按钮只认 `github.com` / `gitlab.com` 的**公开**仓库，会自动：克隆到你的账号、引导创建（或选择）KV + D1、跑 Workers Builds。如果按钮没有自动建好资源，用方式 C 的 `npm run cf:setup` 补建。当前这份如果只在 Cursor Origin 私有仓，按钮点不开，先把代码推到 GitHub 再把下面 URL 换成你的仓库地址。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/2Bdou/notify-gateway)
 
@@ -85,12 +85,24 @@ npm run cf:setup
 
 后续续期 / 备份仓库怎么调接口、字段和错误码，见 **[docs/renew-client.md](docs/renew-client.md)**。Python 示例：`examples/notify.py`。
 
-Workers 没有完整 Node 运行时，邮件通道用 `cloudflare:sockets` 直连你的第三方 SMTP（465 隐式 TLS / 587 STARTTLS），而不是 nodemailer。
+Workers 没有完整 Node 运行时，邮件通道用 `cloudflare:sockets` 直连你的第三方 SMTP（465 隐式 TLS；587 / 2525 STARTTLS），而不是 nodemailer。认证会按服务器 EHLO 广播的能力自动选择 `AUTH PLAIN` 或 `AUTH LOGIN`。25 端口被 Cloudflare 禁止出站，不要使用。
+
+## SMTP 排查
+
+| 报错 | 原因 |
+| --- | --- |
+| `504 5.7.4 Unsupported authentication mechanism` | 服务器不支持 `AUTH LOGIN`。程序会优先尝试 `AUTH PLAIN`；两者都不支持时会直接报出服务器广播的机制 |
+| `535 5.7.8 Authentication failed` | 用户名或密码不对。常见原因是授权码尾部带了空格 / 换行，或用了登录密码而不是客户端授权码 |
+| `SMTP timeout` | 连接或 TLS 阶段失败。检查端口（465 隐式 TLS，587 / 2525 STARTTLS），以及服务商是否限制 Cloudflare 出站 |
+| `Connections to port 25 are prohibited` | Cloudflare Workers 禁止出站 25 端口，换 465 / 587 / 2525 |
+
+设置页的「测试邮件」会直接显示服务器原始响应；先测试、再保存。
 
 ## 接口
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
+| `/api/setup` | POST | 首次创建管理员（表单） |
 | `/api/notify` | POST | 项目 Key 上报 |
 | `/api/auth/login` | POST | 登录，返回 JWT |
 | `/api/auth/logout` | POST | 登出 |
@@ -106,6 +118,8 @@ Workers 没有完整 Node 运行时，邮件通道用 `cloudflare:sockets` 直�
 | `/api/settings/test-email` | POST | 试发邮件 |
 | `/api/settings/test-telegram` | POST | 试发 Telegram |
 | `/health` | GET | KV / D1 / 通道是否已配齐 |
+
+表里只列 JSON / 表单接口；`/setup`、`/login`、`/dashboard` 等 HTML 页面路由，以及表单提交用的 `POST /api/projects/:id`、`POST /api/tasks/:id` 未列出。
 
 ## 存储
 
