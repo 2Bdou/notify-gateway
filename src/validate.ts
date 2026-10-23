@@ -164,7 +164,7 @@ export function sanitizeFromAddress(value: string): string | null {
   return name ? `${name} <${addr}>` : addr;
 }
 
-export const SMTP_PORTS = ["25", "465", "587", "2525"] as const;
+export const SMTP_PORTS = ["465", "587", "2525"] as const;
 
 export function validSmtpHost(host: string): boolean {
   if (!host) return true;

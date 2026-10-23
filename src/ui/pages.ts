@@ -367,7 +367,7 @@ export function settingsPage(
               <div class="field"><label>Host</label><input name="smtp_host" value="${attr(settings.smtp.host)}" placeholder="smtp.example.com" autocomplete="off"></div>
               <div class="field"><label>Port</label>
                 <select name="smtp_port">
-                  ${["587", "465", "25", "2525"].map((p) => `<option value="${p}" ${settings.smtp.port === p ? "selected" : ""}>${p}</option>`).join("")}
+                  ${["587", "465", "2525"].map((p) => `<option value="${p}" ${settings.smtp.port === p ? "selected" : ""}>${p}</option>`).join("")}
                 </select>
               </div>
               <div class="field"><label>用户名</label><input name="smtp_user" value="${attr(settings.smtp.user)}" autocomplete="off"></div>

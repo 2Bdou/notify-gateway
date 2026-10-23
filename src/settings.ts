@@ -205,7 +205,7 @@ export function validateSettingsPatch(patch: SettingsPatch): string | null {
       return "SMTP Host 只能是主机名，不能带协议或路径";
     }
     if (patch.smtp.port !== undefined && !validSmtpPort(patch.smtp.port.trim())) {
-      return "SMTP 端口只支持 25 / 465 / 587 / 2525";
+      return "SMTP 端口只支持 465 / 587 / 2525";
     }
     if (patch.smtp.user && !sanitizeEmail(patch.smtp.user) && patch.smtp.user.includes("@")) {
       return "SMTP 用户名如果是邮箱，格式需正确";

@@ -111,6 +111,7 @@ describe("validateSettingsPatch", () => {
   it("rejects protocol in SMTP host and bad ports", () => {
     expect(validateSettingsPatch({ smtp: { host: "https://smtp.example.com" } })).toBeTruthy();
     expect(validateSettingsPatch({ smtp: { port: "999" } })).toBeTruthy();
+    expect(validateSettingsPatch({ smtp: { port: "25" } })).toBeTruthy();
     expect(validateSettingsPatch({ smtp: { host: "smtp.example.com", port: "587" } })).toBeNull();
   });
 
