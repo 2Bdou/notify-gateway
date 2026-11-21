@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["node_modules/", "dist/", "coverage/", ".wrangler/", "docs/.next/", "helm/"],
+    ignores: ["node_modules/", "dist/", "coverage/", ".wrangler/", "docs/.next/", "helm/", "reports/"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -11,8 +11,10 @@ export default tseslint.config(
     files: ["scripts/**/*.mjs", "scripts/**/*.js", "test/**/*.mjs", "playwright.config.ts", "test/e2e/**/*.ts"],
     languageOptions: {
       globals: {
+        AbortSignal: "readonly",
         Buffer: "readonly",
         console: "readonly",
+        fetch: "readonly",
         process: "readonly",
       },
     },

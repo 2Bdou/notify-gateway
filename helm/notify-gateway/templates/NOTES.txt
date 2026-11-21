@@ -1,0 +1,9 @@
+Notify Gateway is running with the Miniflare compatibility runtime.
+
+This chart does not replace Cloudflare KV or D1 with managed production services. Local data is stored on the /data volume. Configure production-grade bindings before treating this deployment as equivalent to Cloudflare Workers.
+
+Check rollout status:
+  kubectl rollout status deployment/{{ include "notify-gateway.fullname" . }} -n {{ .Release.Namespace }}
+
+Prometheus endpoint:
+  /metrics on the service port {{ .Values.service.port }}

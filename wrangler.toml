@@ -23,3 +23,12 @@ migrations_dir = "migrations"
 
 [triggers]
 crons = ["* * * * *"]
+
+[env.dev]
+name = "notify-gateway-dev"
+
+[env.staging]
+name = "notify-gateway-staging"
+
+[env.prod]
+name = "notify-gateway-prod"

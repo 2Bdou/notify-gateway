@@ -1,0 +1,53 @@
+replicaCount: 2
+image:
+  repository: ghcr.io/2bdou/notify-gateway
+  tag: latest
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+serviceAccount:
+  create: true
+  name: ""
+service:
+  type: ClusterIP
+  port: 8787
+  targetPort: 8787
+config:
+  APP_NAME: notify-gateway
+  RATE_LIMIT_IP: "60"
+  RATE_LIMIT_PROJECT: "120"
+  RATE_LIMIT_WEBHOOK_IP: "120"
+  RATE_LIMIT_WEBHOOK_PROJECT: "240"
+  RATE_LIMIT_WEBHOOK_PROVIDER: "300"
+  ALERT_PROJECT_ID: ""
+secrets:
+  existingSecret: ""
+  JWT_SECRET: ""
+  KEY_HMAC_SECRET: ""
+  METRICS_TOKEN: ""
+persistence:
+  enabled: true
+  storageClass: ""
+  size: 1Gi
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 75
+podMonitor:
+  enabled: true
+  interval: 15s
+networkPolicy:
+  enabled: true
+  monitoringNamespace: monitoring
+nodeSelector: {}
+tolerations: []
+affinity: {}
