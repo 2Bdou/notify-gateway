@@ -1,0 +1,38 @@
+{
+  "consumer": { "name": "renew-client" },
+  "provider": { "name": "notify-gateway" },
+  "interactions": [
+    {
+      "description": "a successful notification",
+      "providerState": "a project with email in mock mode",
+      "request": {
+        "method": "POST",
+        "path": "/api/notify",
+        "headers": { "Authorization": "Bearer project-key", "Content-Type": "application/json" },
+        "body": {
+          "source": "renew-client",
+          "title": "Renewal completed",
+          "content": "One account renewed",
+          "level": "success",
+          "channel": ["email"],
+          "data": { "total": 1, "success": 1, "failed": 0, "details": [] }
+        }
+      },
+      "response": {
+        "status": 200,
+        "matchingRules": {
+          "$.body.success": { "match": "type", "value": true },
+          "$.body.taskId": { "match": "integer", "value": 1 },
+          "$.body.channels.email.status": { "match": "type", "value": "sent" }
+        }
+      }
+    },
+    {
+      "description": "a validation failure",
+      "providerState": "a valid project API key",
+      "request": { "method": "POST", "path": "/api/notify", "headers": { "Authorization": "Bearer project-key", "Content-Type": "application/json" }, "body": { "title": "missing source" } },
+      "response": { "status": 400, "body": { "success": false, "error": "validation failed" } }
+    }
+  ],
+  "metadata": { "pactSpecification": { "version": "3.0.0" } }
+}

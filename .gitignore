@@ -11,5 +11,6 @@ agent-tools/
 coverage/
 .playwright/
 test-results/
+playwright-report/
 .codeartsdoer/
 EXTENSION_TASK.md

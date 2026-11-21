@@ -8,12 +8,23 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["scripts/**/*.mjs", "scripts/**/*.js"],
+    files: ["scripts/**/*.mjs", "scripts/**/*.js", "test/**/*.mjs", "playwright.config.ts", "test/e2e/**/*.ts"],
     languageOptions: {
       globals: {
         Buffer: "readonly",
         console: "readonly",
         process: "readonly",
+      },
+    },
+  },
+  {
+    files: ["test/performance/**/*.js"],
+    languageOptions: {
+      globals: {
+        __ENV: "readonly",
+        __ITER: "readonly",
+        __VU: "readonly",
+        console: "readonly",
       },
     },
   },

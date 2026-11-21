@@ -96,9 +96,7 @@ export async function runScheduledNotify(env: Env, scheduleId: string): Promise<
 }
 
 export async function processDueSchedules(env: Env, limit = 10): Promise<number> {
-  const depth = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM scheduled_tasks WHERE status IN ('scheduled', 'retry')",
-  )
+  const depth = await env.DB.prepare("SELECT COUNT(*) AS n FROM scheduled_tasks WHERE status IN ('scheduled', 'retry')")
     .bind()
     .first<{ n: number }>();
   await recordQueueDepth(env, Number(depth?.n || 0)).catch(() => undefined);
