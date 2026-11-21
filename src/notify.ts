@@ -44,6 +44,7 @@ export async function dispatchPayload(
   taskId: number,
   attempt = 1,
 ): Promise<DispatchOutcome> {
+  env.TEAM_ID = project.teamId;
   const active = intersectChannels(payload.channel, project.channels);
   const config = await loadChannelConfig(env);
   const channels: Partial<Record<Channel, ChannelResult>> = {};
@@ -111,6 +112,10 @@ export async function handleNotify(env: Env, request: Request): Promise<Response
   if (!project.enabled) {
     return json({ success: false, error: "project is disabled" }, 403);
   }
+  if (!(project.scopes || ["notify:send"]).includes("notify:send")) {
+    return json({ success: false, error: "project API key lacks notify:send scope" }, 403);
+  }
+  env.TEAM_ID = project.teamId;
 
   const projLimit = await consumeRateLimit(env.NOTIFY_KV, `project:${project.id}`, limits.project);
   if (!projLimit.allowed) {

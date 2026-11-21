@@ -1,3 +1,4 @@
+import { DEFAULT_TEAM_ID } from "./auth/team";
 import { integrationRegistry } from "./channels/integrations";
 import { CHANNEL_LABELS, EXTENDED_CHANNELS } from "./channels/names";
 import type { ExtendedChannel } from "./channels/names";
@@ -340,18 +341,22 @@ export function validateSettingsPatch(patch: SettingsPatch): string | null {
   return null;
 }
 
-export async function loadStoredSettings(env: Env): Promise<StoredSettings | null> {
-  const raw = await env.NOTIFY_KV.get(SETTINGS_KEY, "json");
+export function settingsKey(teamId?: string): string {
+  return teamId && teamId !== DEFAULT_TEAM_ID ? `${SETTINGS_KEY}:${teamId}` : SETTINGS_KEY;
+}
+
+export async function loadStoredSettings(env: Env, teamId = env.TEAM_ID): Promise<StoredSettings | null> {
+  const raw = await env.NOTIFY_KV.get(settingsKey(teamId), "json");
   if (!raw || typeof raw !== "object") return null;
   return normalizeStored(raw as Record<string, unknown>);
 }
 
-export async function saveStoredSettings(env: Env, settings: StoredSettings): Promise<void> {
-  await env.NOTIFY_KV.put(SETTINGS_KEY, JSON.stringify(settings));
+export async function saveStoredSettings(env: Env, settings: StoredSettings, teamId = env.TEAM_ID): Promise<void> {
+  await env.NOTIFY_KV.put(settingsKey(teamId), JSON.stringify(settings));
 }
 
-export async function loadChannelConfig(env: Env): Promise<ChannelConfig> {
-  return resolveChannelConfig(await loadStoredSettings(env), env);
+export async function loadChannelConfig(env: Env, teamId = env.TEAM_ID): Promise<ChannelConfig> {
+  return resolveChannelConfig(await loadStoredSettings(env, teamId), env);
 }
 
 export function testPayload(channel: Channel) {

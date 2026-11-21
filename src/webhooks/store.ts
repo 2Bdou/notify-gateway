@@ -1,3 +1,4 @@
+import { DEFAULT_TEAM_ID } from "../auth/team";
 import { generateApiKey, newId } from "../crypto";
 import { maskKey } from "../projects";
 import type { Env } from "../types";
@@ -11,6 +12,10 @@ export async function listWebhookEndpoints(
 ): Promise<WebhookEndpoint[]> {
   const conditions: string[] = [];
   const binds: unknown[] = [];
+  if (env.TEAM_ID) {
+    conditions.push("team_id = ?");
+    binds.push(env.TEAM_ID);
+  }
   if (provider) {
     conditions.push("provider = ?");
     binds.push(provider);
@@ -24,7 +29,10 @@ export async function listWebhookEndpoints(
 }
 
 export async function getWebhookEndpoint(env: Env, id: string): Promise<WebhookEndpoint | null> {
-  const row = await env.DB.prepare("SELECT * FROM webhook_endpoints WHERE id = ?").bind(id).first();
+  const condition = env.TEAM_ID ? " AND team_id = ?" : "";
+  const row = await env.DB.prepare(`SELECT * FROM webhook_endpoints WHERE id = ?${condition}`)
+    .bind(...(env.TEAM_ID ? [id, env.TEAM_ID] : [id]))
+    .first();
   return row ? rowToEndpoint(row) : null;
 }
 
@@ -33,6 +41,7 @@ export async function createWebhookEndpoint(env: Env, input: WebhookEndpointInpu
   const endpoint: WebhookEndpoint = {
     id: newId("wh"),
     projectId: input.projectId,
+    teamId: env.TEAM_ID || DEFAULT_TEAM_ID,
     provider: input.provider,
     name: input.name.trim(),
     secret: input.secret || generateApiKey(),
@@ -43,12 +52,13 @@ export async function createWebhookEndpoint(env: Env, input: WebhookEndpointInpu
     updatedAt: now,
   };
   await env.DB.prepare(
-    `INSERT INTO webhook_endpoints (id, project_id, provider, name, secret, enabled, header_map, body_map, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO webhook_endpoints (id, project_id, team_id, provider, name, secret, enabled, header_map, body_map, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       endpoint.id,
       endpoint.projectId,
+      endpoint.teamId,
       endpoint.provider,
       endpoint.name,
       endpoint.secret,
@@ -65,7 +75,7 @@ export async function createWebhookEndpoint(env: Env, input: WebhookEndpointInpu
 export async function updateWebhookEndpoint(
   env: Env,
   id: string,
-  patch: Partial<Omit<WebhookEndpoint, "id" | "projectId" | "provider" | "createdAt" | "updatedAt">>,
+  patch: Partial<Omit<WebhookEndpoint, "id" | "projectId" | "teamId" | "provider" | "createdAt" | "updatedAt">>,
 ): Promise<WebhookEndpoint | null> {
   const current = await getWebhookEndpoint(env, id);
   if (!current) return null;
@@ -76,7 +86,7 @@ export async function updateWebhookEndpoint(
     updatedAt: new Date().toISOString(),
   };
   await env.DB.prepare(
-    `UPDATE webhook_endpoints SET name = ?, secret = ?, enabled = ?, header_map = ?, body_map = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE webhook_endpoints SET name = ?, secret = ?, enabled = ?, header_map = ?, body_map = ?, updated_at = ? WHERE id = ? AND team_id = ?`,
   )
     .bind(
       next.name,
@@ -86,13 +96,17 @@ export async function updateWebhookEndpoint(
       JSON.stringify(next.bodyMap),
       next.updatedAt,
       id,
+      current.teamId,
     )
     .run();
   return next;
 }
 
 export async function deleteWebhookEndpoint(env: Env, id: string): Promise<boolean> {
-  const result = await env.DB.prepare("DELETE FROM webhook_endpoints WHERE id = ?").bind(id).run();
+  const condition = env.TEAM_ID ? " AND team_id = ?" : "";
+  const result = await env.DB.prepare(`DELETE FROM webhook_endpoints WHERE id = ?${condition}`)
+    .bind(...(env.TEAM_ID ? [id, env.TEAM_ID] : [id]))
+    .run();
   return Number(result.meta.changes) > 0;
 }
 
@@ -111,6 +125,7 @@ function rowToEndpoint(row: Record<string, unknown>): WebhookEndpoint {
   return {
     id: String(row.id),
     projectId: String(row.project_id),
+    teamId: String(row.team_id || DEFAULT_TEAM_ID),
     provider,
     name: String(row.name),
     secret: String(row.secret || ""),

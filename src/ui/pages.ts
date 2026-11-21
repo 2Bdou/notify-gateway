@@ -1,3 +1,4 @@
+import { API_SCOPES } from "../auth/team";
 import { CHANNEL_LABELS, CHANNELS, EXTENDED_CHANNELS } from "../channels/names";
 import type { ExtendedChannel } from "../channels/names";
 import { CHANNEL_SETTING_FIELDS } from "../channels/settings-schema";
@@ -118,6 +119,7 @@ export function projectsPage(email: string, projects: Project[], flash?: string)
           <div class="create-bar">
             <div class="field"><label>项目名称</label><input name="name" required placeholder="例如 puratya-renew"></div>
             ${channelCheckboxes(["email", "telegram"])}
+            ${scopeCheckboxes(["notify:send"])}
             <button type="submit">新建项目</button>
           </div>
         </form>
@@ -197,6 +199,7 @@ export function projectDetailPage(
                 <label class="chk"><input type="checkbox" name="enabled" ${project.enabled ? "checked" : ""}> 允许上报</label>
               </div>
             </div>
+            <div class="field"><label>API Key 作用域</label><div class="channels">${scopeCheckboxes(project.scopes || ["notify:send"])}</div></div>
             <div class="tight-actions">
               <button type="submit">保存</button>
             </div>
@@ -472,6 +475,13 @@ function channelCheckboxes(selected: Channel[]): string {
   return CHANNELS.map(
     (channel) =>
       `<label class="chk"><input type="checkbox" name="channel_${channel}" value="1" ${selected.includes(channel) ? "checked" : ""}> ${esc(CHANNEL_LABELS[channel])}</label>`,
+  ).join("");
+}
+
+function scopeCheckboxes(selected: Project["scopes"]): string {
+  return API_SCOPES.map(
+    (scope) =>
+      `<label class="chk"><input type="checkbox" name="scope_${scope.replace(":", "_")}" value="1" ${selected.includes(scope) ? "checked" : ""}> ${scope}</label>`,
   ).join("");
 }
 

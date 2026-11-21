@@ -6,6 +6,7 @@ export type WebhookProvider = (typeof WEBHOOK_PROVIDERS)[number];
 export interface WebhookEndpoint {
   id: string;
   projectId: string;
+  teamId: string;
   provider: WebhookProvider;
   name: string;
   secret: string;

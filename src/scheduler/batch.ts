@@ -38,6 +38,7 @@ export function mergeBatchPayload(existing: NotifyPayload | null, incoming: Noti
 }
 
 export async function scheduleBatch(env: Env, project: Project, payload: NotifyPayload): Promise<string> {
+  env.TEAM_ID = project.teamId;
   const key = batchKey(project.id);
   const lockKey = `batchlock:${key}`;
   const runAt = new Date(new Date(minuteBucket()).getTime() + 60_000).toISOString();
@@ -80,6 +81,7 @@ export async function flushBatch(env: Env, key: string): Promise<boolean> {
     const payload = payloadFromJson(String(row.payload));
     const project = await getProject(env, String(row.project_id));
     if (!project) throw new Error("批量发送项目不存在");
+    env.TEAM_ID = project.teamId;
     const taskId = await insertTask(env, project.id, payload, { sendStatus: "pending" });
     const outcome = await dispatchPayload(env, project, payload, taskId);
     if (outcome.sendStatus === "failed") {

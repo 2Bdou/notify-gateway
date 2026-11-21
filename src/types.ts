@@ -5,6 +5,7 @@ export type Level = "success" | "partial" | "failed" | "summary";
 export type ChannelStatus = "pending" | "sent" | "failed" | "skipped";
 export type SendStatus = "pending" | "sent" | "partial" | "failed";
 export type AccountStatus = "success" | "failed" | "partial";
+export type ApiScope = "team:read" | "project:write" | "notify:send" | "settings:manage";
 
 export interface ScheduledQueueMessage {
   scheduleId: string;
@@ -14,6 +15,7 @@ export interface ScheduledQueueMessage {
 export interface Env {
   NOTIFY_KV: KVNamespace;
   DB: D1Database;
+  TEAM_ID?: string;
   NOTIFY_QUEUE?: Queue<ScheduledQueueMessage>;
   JWT_SECRET?: string;
   KEY_HMAC_SECRET?: string;
@@ -69,6 +71,8 @@ export interface Project {
   name: string;
   apiKey: string;
   apiKeyHash: string;
+  teamId: string;
+  scopes: ApiScope[];
   channels: Channel[];
   template: Partial<Record<Channel, string>>;
   enabled: boolean;
@@ -80,6 +84,7 @@ export interface Project {
 export interface TaskRecord {
   id: number;
   projectId: string;
+  teamId: string;
   source: string;
   title: string;
   content: string;

@@ -62,6 +62,7 @@ export async function dispatchWebhookPayload(
   payload: unknown,
   headers: Headers,
 ): Promise<Response> {
+  env.TEAM_ID = project.teamId;
   try {
     const mapped = mappedFields(payload, headers, endpoint);
     const sourcePayload = endpoint.provider === "custom" && isRecord(payload) ? { ...payload, ...mapped } : payload;

@@ -54,6 +54,7 @@ export async function runScheduledNotify(env: Env, scheduleId: string): Promise<
       await finishSchedule(env, scheduleId, "dead", reason);
       return true;
     }
+    env.TEAM_ID = project.teamId;
     const payload = payloadFromTask(task, project.channels);
     const outcome = await executeWithRetry(
       async (attempt) => {

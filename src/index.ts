@@ -1,6 +1,28 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import { adminCount, attachSessionCookie, clearSessionCookie, createAdmin, loginAdmin, readSession } from "./auth";
+import {
+  API_SCOPES,
+  acceptTeamInvite,
+  createTeam,
+  createTeamInvite,
+  ensureTeamContext,
+  getTeamMembership,
+  hasPermission,
+  isApiScope,
+  isTeamRole,
+  listAuditLogs,
+  listTeamInvites,
+  listTeamMembers,
+  listTeamsForUser,
+  recordAudit,
+  removeTeamMember,
+  revokeTeamInvite,
+  softDeleteTeam,
+  updateTeamMemberRole,
+} from "./auth/team";
+import type { ApiScope, TeamContext } from "./auth/team";
 import { handleNotify } from "./notify";
 import {
   createProject,
@@ -46,6 +68,7 @@ import {
 } from "./webhooks/store";
 import { isWebhookProvider } from "./webhooks/types";
 import { webhooksPage } from "./ui/webhooks";
+import { invitePage, teamsPage } from "./ui/teams";
 import {
   applySettingsPatch,
   emptyStored,
@@ -69,7 +92,7 @@ import {
   tasksPage,
 } from "./ui/pages";
 
-type App = { Bindings: Env };
+type App = { Bindings: Env; Variables: { team: TeamContext } };
 
 const app = new Hono<App>();
 
@@ -163,6 +186,28 @@ app.post("/api/auth/logout", async (c) => {
   return c.json({ success: true });
 });
 
+app.get("/join", async (c) => {
+  const session = await readSession(c);
+  if (!session) return c.redirect(`/login?next=${encodeURIComponent(c.req.url)}`);
+  return c.html(invitePage(c.req.query("code") || ""));
+});
+
+app.post("/join", async (c) => {
+  const session = await readSession(c);
+  if (!session) return c.redirect(`/login?next=${encodeURIComponent(c.req.url)}`);
+  const body = await readBody(c);
+  const context = await acceptTeamInvite(c.env, str(body.code), session.email);
+  if (!context) return c.html(invitePage(str(body.code), "邀请无效、已使用、已撤销或已过期"), 400);
+  setCookie(c, "ng_team", context.team.id, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: new URL(c.req.url).protocol === "https:",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  return c.redirect("/teams");
+});
+
 app.use("/dashboard", requireAdmin);
 app.use("/projects", requireAdmin);
 app.use("/projects/*", requireAdmin);
@@ -171,6 +216,10 @@ app.use("/tasks/*", requireAdmin);
 app.use("/settings", requireAdmin);
 app.use("/webhooks", requireAdmin);
 app.use("/webhooks/*", requireAdmin);
+app.use("/teams", requireAdmin);
+app.use("/teams/*", requireAdmin);
+app.use("/api/teams", requireAdmin);
+app.use("/api/teams/*", requireAdmin);
 app.use("/api/webhooks", requireAdmin);
 app.use("/api/webhooks/*", requireAdmin);
 app.use("/api/projects", requireAdmin);
@@ -194,6 +243,121 @@ app.get("/projects", async (c) => {
   const session = (await readSession(c))!;
   const projects = await listProjects(c.env);
   return c.html(projectsPage(session.email, projects, c.req.query("flash")));
+});
+
+app.get("/teams", async (c) => renderTeamsPage(c));
+
+app.get("/api/teams", async (c) => {
+  const teams = await listTeamsForUser(c.env, (await readSession(c))!.email);
+  return c.json({ success: true, items: teams, currentTeamId: c.get("team").team.id });
+});
+
+app.post("/api/teams", async (c) => {
+  const denied = requirePermission(c, "settings:manage");
+  if (denied) return denied;
+  const body = await readBody(c);
+  const name = str(body.name);
+  if (!name) return fail(c, "name is required", 400);
+  const context = await createTeam(c.env, name, (await readSession(c))!.email);
+  setTeamCookie(c, context.team.id);
+  c.set("team", context);
+  c.env.TEAM_ID = context.team.id;
+  if (wantsHtml(c)) return renderTeamsPage(c, { kind: "ok", text: `团队 ${name} 已创建并切换。` });
+  return c.json({ success: true, item: context }, 201);
+});
+
+app.post("/api/teams/:id/switch", async (c) => {
+  const body = await readBody(c);
+  const teamId = str(body.team_id) || c.req.param("id");
+  const context = await getTeamMembership(c.env, teamId, (await readSession(c))!.email);
+  if (!context) return fail(c, "team membership not found", 404);
+  setTeamCookie(c, context.team.id);
+  if (wantsHtml(c)) return c.redirect("/teams");
+  return c.json({ success: true, item: context });
+});
+
+app.post("/api/teams/:id/invites", async (c) => {
+  const denied = requireTeamRoute(c) || requirePermission(c, "settings:manage");
+  if (denied) return denied;
+  const body = await readBody(c);
+  const role = str(body.role);
+  if (!isTeamRole(role) || role === "owner") return fail(c, "invalid role", 400);
+  const invite = await createTeamInvite(c.env, c.get("team").team.id, role, (await readSession(c))!.email);
+  const inviteUrl = `${new URL(c.req.url).origin}/join?code=${encodeURIComponent(invite.code)}`;
+  if (wantsHtml(c)) return renderTeamsPage(c, { kind: "ok", text: `邀请链接：${inviteUrl}` });
+  return c.json({ success: true, item: invite, inviteUrl }, 201);
+});
+
+app.post("/api/teams/:id/invites/:inviteId/revoke", async (c) => {
+  const denied = requireTeamRoute(c) || requirePermission(c, "settings:manage");
+  if (denied) return denied;
+  const ok = await revokeTeamInvite(
+    c.env,
+    c.get("team").team.id,
+    c.req.param("inviteId"),
+    (await readSession(c))!.email,
+  );
+  if (!ok) return fail(c, "invite not found", 404);
+  if (wantsHtml(c)) return c.redirect("/teams");
+  return c.json({ success: true });
+});
+
+app.post("/api/teams/:id/members/:memberId", async (c) => {
+  const denied = requireTeamRoute(c) || requirePermission(c, "settings:manage");
+  if (denied) return denied;
+  const body = await readBody(c);
+  const email = (await readSession(c))!.email;
+  const remove = str(body._method).toUpperCase() === "DELETE" || c.req.method === "DELETE";
+  const role = str(body.role);
+  if (!remove && !isTeamRole(role)) return fail(c, "invalid role", 400);
+  const ok = remove
+    ? await removeTeamMember(c.env, c.get("team").team.id, c.req.param("memberId"), email)
+    : await updateTeamMemberRole(
+        c.env,
+        c.get("team").team.id,
+        c.req.param("memberId"),
+        role as TeamContext["member"]["role"],
+        email,
+      );
+  if (!ok) return fail(c, "member not found or last owner cannot be changed", 400);
+  if (wantsHtml(c)) return c.redirect("/teams");
+  return c.json({ success: true });
+});
+
+app.delete("/api/teams/:id/members/:memberId", async (c) => {
+  const denied = requireTeamRoute(c) || requirePermission(c, "settings:manage");
+  if (denied) return denied;
+  const ok = await removeTeamMember(
+    c.env,
+    c.get("team").team.id,
+    c.req.param("memberId"),
+    (await readSession(c))!.email,
+  );
+  if (!ok) return fail(c, "member not found or last owner cannot be changed", 400);
+  return c.json({ success: true });
+});
+
+app.post("/api/teams/:id/delete", async (c) => {
+  const denied = requireTeamRoute(c);
+  if (denied) return denied;
+  if (c.get("team").member.role !== "owner") return fail(c, "owner role required", 401);
+  const ok = await softDeleteTeam(c.env, c.get("team").team.id, (await readSession(c))!.email);
+  if (!ok) return fail(c, "team cannot be deleted", 400);
+  const fallback = await ensureTeamContext(c.env, (await readSession(c))!.email);
+  setTeamCookie(c, fallback.team.id);
+  if (wantsHtml(c)) return c.redirect("/teams");
+  return c.json({ success: true });
+});
+
+app.get("/api/teams/:id", async (c) => {
+  const context = await getTeamMembership(c.env, c.req.param("id"), (await readSession(c))!.email);
+  if (!context) return fail(c, "team membership not found", 404);
+  const [members, invites, audits] = await Promise.all([
+    listTeamMembers(c.env, context.team.id),
+    listTeamInvites(c.env, context.team.id),
+    listAuditLogs(c.env, context.team.id),
+  ]);
+  return c.json({ success: true, item: context, members, invites, audits });
 });
 
 app.get("/webhooks", async (c) => {
@@ -257,6 +421,8 @@ app.get("/tasks/:id", async (c) => {
 });
 
 async function saveSettingsHandler(c: Context<App>) {
+  const denied = requirePermission(c, "settings:manage");
+  if (denied) return denied;
   const session = (await readSession(c))!;
   const stored = (await loadStoredSettings(c.env)) || emptyStored();
   const patch = patchFromBody(await readBody(c));
@@ -268,6 +434,7 @@ async function saveSettingsHandler(c: Context<App>) {
   }
   const next = applySettingsPatch(stored, patch);
   await saveStoredSettings(c.env, next);
+  await recordAudit(c.env, c.get("team").team.id, session.email, "settings.update", "settings", "channels");
   const item = {
     ...publicSettings(next, c.env),
     notifyUrl: buildNotifyUrl(next.publicHost, new URL(c.req.url).origin),
@@ -277,6 +444,8 @@ async function saveSettingsHandler(c: Context<App>) {
 }
 
 async function testChannelHandler(c: Context<App>, channel: Channel) {
+  const denied = requirePermission(c, "settings:manage");
+  if (denied) return denied;
   const stored = (await loadStoredSettings(c.env)) || emptyStored();
   const patch = patchFromBody(await readBody(c));
   const invalid = validateSettingsPatch(patch);
@@ -344,6 +513,8 @@ app.get("/api/webhooks", async (c) => {
 });
 
 app.post("/api/webhooks", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const body = await readBody(c);
   const name = str(body.name);
   const projectId = str(body.project_id);
@@ -366,6 +537,15 @@ app.post("/api/webhooks", async (c) => {
     enabled: body.enabled === undefined ? true : truthy(body.enabled),
     ...maps,
   });
+  await recordAudit(
+    c.env,
+    c.get("team").team.id,
+    (await readSession(c))!.email,
+    "webhook.create",
+    "webhook",
+    endpoint.id,
+    name,
+  );
   if (wantsHtml(c)) {
     const [endpoints, projects] = await Promise.all([listWebhookEndpoints(c.env), listProjects(c.env)]);
     return c.html(
@@ -387,6 +567,8 @@ app.post("/api/webhooks/:id", async (c) => {
 });
 app.delete("/api/webhooks/:id", deleteWebhookHandler);
 app.post("/api/webhooks/:id/test", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const endpoint = await getWebhookEndpointById(c);
   if (!endpoint) return fail(c, "not found", 404);
   return testWebhookEndpoint(c.env, endpoint);
@@ -398,11 +580,27 @@ app.get("/api/projects", async (c) => {
 });
 
 app.post("/api/projects", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const body = await readBody(c);
   const name = str(body.name);
   if (!name) return fail(c, "name is required", 400);
   const channels = channelsFrom(body);
-  const project = await createProject(c.env, name, channels.length ? channels : ["email", "telegram"]);
+  const project = await createProject(
+    c.env,
+    name,
+    channels.length ? channels : ["email", "telegram"],
+    scopesFrom(body),
+  );
+  await recordAudit(
+    c.env,
+    c.get("team").team.id,
+    (await readSession(c))!.email,
+    "project.create",
+    "project",
+    project.id,
+    name,
+  );
   if (wantsHtml(c)) return c.redirect(`/projects/${project.id}?key=${encodeURIComponent(project.apiKey)}`);
   return c.json({ success: true, item: publicProject(project, true), notifyUrl: await notifyUrlFrom(c) }, 201);
 });
@@ -418,6 +616,8 @@ app.post("/api/projects/:id", async (c) => {
 app.delete("/api/projects/:id", deleteProjectHandler);
 
 app.post("/api/projects/:id/regenerate", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const id = c.req.param("id");
   if (!assertProjectId(id)) return fail(c, "invalid id", 400);
   const project = await regenerateKey(c.env, id);
@@ -427,6 +627,8 @@ app.post("/api/projects/:id/regenerate", async (c) => {
 });
 
 app.post("/api/projects/:id/template", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const id = c.req.param("id");
   if (!assertProjectId(id)) return fail(c, "invalid id", 400);
   const body = await readBody(c);
@@ -468,6 +670,8 @@ app.get("/api/tasks/export", async (c) => {
 });
 
 app.post("/api/tasks/delete", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const body = await readBody(c);
   const ids = parseTaskIds(body.ids ?? body.id);
   if (!ids.length) {
@@ -484,6 +688,8 @@ app.post("/api/tasks/delete", async (c) => {
 });
 
 app.post("/api/tasks/delete-filtered", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const body = await readBody(c);
   const filter = parseTaskFilter(c, body);
   const deleted = await deleteTasksMatching(c.env, filter);
@@ -505,6 +711,8 @@ app.get("/api/tasks/:id", async (c) => {
 });
 
 app.post("/api/tasks/:id/resend", async (c) => {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const id = c.req.param("id");
   if (!assertTaskId(id)) return fail(c, "invalid id", 400);
   const task = await getTask(c.env, Number(id));
@@ -541,7 +749,45 @@ async function requireAdmin(c: Context<App>, next: () => Promise<void>) {
     if (c.req.path.startsWith("/api/")) return c.json({ success: false, error: "unauthorized" }, 401);
     return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
   }
+  const team = await ensureTeamContext(c.env, session.email, getCookie(c, "ng_team"));
+  c.set("team", team);
+  c.env.TEAM_ID = team.team.id;
   await next();
+}
+
+function requirePermission(c: Context<App>, scope: ApiScope): Response | null {
+  const context = c.get("team");
+  if (hasPermission(context.member.role, scope)) return null;
+  if (c.req.path.startsWith("/api/")) return c.json({ success: false, error: `forbidden: ${scope}` }, 403);
+  return c.text(`当前角色无权执行此操作（${scope}）`, 403);
+}
+
+async function renderTeamsPage(c: Context<App>, flash?: { kind: "ok" | "err"; text: string }) {
+  const session = (await readSession(c))!;
+  const current = c.get("team");
+  const [teams, members, invites, audits] = await Promise.all([
+    listTeamsForUser(c.env, session.email),
+    listTeamMembers(c.env, current.team.id),
+    listTeamInvites(c.env, current.team.id),
+    listAuditLogs(c.env, current.team.id),
+  ]);
+  return c.html(teamsPage(session.email, current, teams, members, invites, audits, flash));
+}
+
+function setTeamCookie(c: Context<App>, teamId: string): void {
+  setCookie(c, "ng_team", teamId, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: new URL(c.req.url).protocol === "https:",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
+function requireTeamRoute(c: Context<App>): Response | null {
+  if (c.req.param("id") === c.get("team").team.id) return null;
+  if (c.req.path.startsWith("/api/")) return c.json({ success: false, error: "team context mismatch" }, 403);
+  return c.text("团队上下文不匹配，请先切换团队", 403);
 }
 
 interface WebhookMaps {
@@ -555,6 +801,8 @@ async function getWebhookEndpointById(c: Context<App>) {
 }
 
 async function updateWebhookHandler(c: Context<App>) {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const current = await getWebhookEndpointById(c);
   if (!current) return fail(c, "not found", 404);
   const body = await readBody(c);
@@ -577,14 +825,32 @@ async function updateWebhookHandler(c: Context<App>) {
   if (body.enabled !== undefined || wantsHtml(c)) patch.enabled = truthy(body.enabled);
   const endpoint = await updateWebhookEndpoint(c.env, current.id, patch);
   if (!endpoint) return fail(c, "not found", 404);
+  await recordAudit(
+    c.env,
+    c.get("team").team.id,
+    (await readSession(c))!.email,
+    "webhook.update",
+    "webhook",
+    current.id,
+  );
   if (wantsHtml(c)) return c.redirect("/webhooks");
   return c.json({ success: true, item: publicWebhookEndpoint(endpoint) });
 }
 
 async function deleteWebhookHandler(c: Context<App>) {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const current = await getWebhookEndpointById(c);
   if (!current) return fail(c, "not found", 404);
   await deleteWebhookEndpoint(c.env, current.id);
+  await recordAudit(
+    c.env,
+    c.get("team").team.id,
+    (await readSession(c))!.email,
+    "webhook.delete",
+    "webhook",
+    current.id,
+  );
   if (wantsHtml(c)) return c.redirect("/webhooks");
   return c.json({ success: true });
 }
@@ -619,10 +885,12 @@ function parseWebhookMap(value: unknown, label: string, jsonPath: boolean): Reco
 }
 
 async function updateProjectHandler(c: Context<App>) {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const id = c.req.param("id");
   if (!assertProjectId(id)) return fail(c, "invalid id", 400);
   const body = await readBody(c);
-  const patch: { name?: string; channels?: Channel[]; enabled?: boolean } = {};
+  const patch: { name?: string; channels?: Channel[]; scopes?: ApiScope[]; enabled?: boolean } = {};
   if (body.name !== undefined) patch.name = str(body.name);
   if (
     body.channels !== undefined ||
@@ -631,25 +899,32 @@ async function updateProjectHandler(c: Context<App>) {
   ) {
     patch.channels = channelsFrom(body);
   }
+  if (body.scopes !== undefined || wantsHtml(c)) patch.scopes = scopesFrom(body);
   if (body.enabled !== undefined || wantsHtml(c)) {
     patch.enabled = body.enabled === undefined ? false : truthy(body.enabled);
   }
   const project = await updateProject(c.env, id, patch);
   if (!project) return fail(c, "not found", 404);
+  await recordAudit(c.env, c.get("team").team.id, (await readSession(c))!.email, "project.update", "project", id);
   if (wantsHtml(c)) return c.redirect(`/projects/${project.id}`);
   return c.json({ success: true, item: publicProject(project) });
 }
 
 async function deleteProjectHandler(c: Context<App>) {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const id = c.req.param("id");
   if (!assertProjectId(id)) return fail(c, "invalid id", 400);
   const ok = await softDeleteProject(c.env, id);
   if (!ok) return fail(c, "not found", 404);
+  await recordAudit(c.env, c.get("team").team.id, (await readSession(c))!.email, "project.delete", "project", id);
   if (wantsHtml(c)) return c.redirect("/projects?flash=项目已软删除，历史任务仍保留。");
   return c.json({ success: true });
 }
 
 async function deleteTaskHandler(c: Context<App>) {
+  const denied = requirePermission(c, "project:write");
+  if (denied) return denied;
   const id = c.req.param("id");
   const body = c.req.method === "GET" ? {} : await readBody(c);
   if (!assertTaskId(id)) {
@@ -710,6 +985,15 @@ function tasksRedirect(
 
 function nameMap(projects: { id: string; name: string }[]): Record<string, string> {
   return Object.fromEntries(projects.map((p) => [p.id, p.name]));
+}
+
+function scopesFrom(body: Record<string, unknown>): ApiScope[] {
+  if (Array.isArray(body.scopes)) {
+    const scopes = body.scopes.filter(isApiScope);
+    return scopes.length ? scopes : ["notify:send"];
+  }
+  const scopes = API_SCOPES.filter((scope) => truthy(body[`scope_${scope.replace(":", "_")}`]));
+  return scopes.length ? scopes : ["notify:send"];
 }
 
 function channelsFrom(body: Record<string, unknown>): Channel[] {
