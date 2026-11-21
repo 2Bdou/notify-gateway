@@ -1,0 +1,19 @@
+# Webhook integration
+
+Use `POST /webhook/:provider`, or `POST /webhook/:provider/:endpointId` for a specific endpoint.
+
+## Providers
+
+GitHub, GitLab, Gitea, Drone, ArgoCD, and custom JSON are supported. Header mappings and Body JSONPath mappings can only override `source`, `title`, `content`, and `level`.
+
+```json
+{
+  "title": "$.repository.full_name",
+  "content": "$.head_commit.message",
+  "source": "$.sender.login"
+}
+```
+
+Signatures are checked against the raw body before JSON parsing. GitHub/custom uses `X-Hub-Signature-256` or `X-Notify-Signature-256`, GitLab uses a token, Gitea/Drone uses HMAC-SHA256, and ArgoCD uses a webhook token.
+
+Rate limiting is independent of `/api/notify` and covers IP, project, and provider dimensions. The admin test button uses built-in fixtures and does not require a real Git event.

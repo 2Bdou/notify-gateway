@@ -1,0 +1,19 @@
+# Channel configuration
+
+Channel settings are isolated per team. Secrets are always masked. An empty input preserves the saved value; only the clear checkbox removes it.
+
+## Capabilities
+
+| Channel                      | Capabilities                                        |
+| ---------------------------- | --------------------------------------------------- |
+| SMTP / Telegram              | Email and bot messages                              |
+| Slack                        | Webhook, bot token, blocks, attachments, threads    |
+| Discord                      | Embeds, link buttons, 429 backoff                   |
+| Webhook                      | Custom headers/body, HMAC, retries, SSRF protection |
+| PushDeer / ServerChan / Bark | Multiple devices, Markdown, tags, sounds, groups    |
+| Feishu / DingTalk / WeWork   | Group-bot cards and @all                            |
+| Matrix                       | Messages and room history for unencrypted rooms     |
+
+Every channel has an independent test button. Incomplete configuration uses mock mode and never calls the provider.
+
+Matrix Megolm requires real device key sessions. The current release rejects it instead of silently sending plaintext.

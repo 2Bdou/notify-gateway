@@ -1,0 +1,19 @@
+# Webhook 接入
+
+统一入口为 `POST /webhook/:provider`，指定端点时调用 `POST /webhook/:provider/:endpointId`。
+
+## Provider
+
+支持 GitHub、GitLab、Gitea、Drone、ArgoCD 和自定义 JSON。后台可配置 Header 映射和 Body JSONPath 提取，仅允许覆盖 `source/title/content/level`。
+
+```json
+{
+  "title": "$.repository.full_name",
+  "content": "$.head_commit.message",
+  "source": "$.sender.login"
+}
+```
+
+签名在 JSON 解析前基于原始 Body 校验。GitHub/自定义使用 `X-Hub-Signature-256` 或 `X-Notify-Signature-256`，GitLab 使用 Token，Gitea/Drone 使用 HMAC-SHA256，ArgoCD 使用 Webhook Token。
+
+入站限流独立于 `/api/notify`，按 IP、项目、Provider 三维计数。后台「发送测试」使用内置 fixture，不需要真实 Git 事件。

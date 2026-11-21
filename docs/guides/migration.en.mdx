@@ -1,0 +1,20 @@
+# Migration guide
+
+## Upgrade from 0001
+
+Apply D1 migrations in order:
+
+```bash
+npm run db:migrate:local
+npm run db:migrate
+```
+
+- `0002`: project templates.
+- `0003`: delivery attempts, dead letters, schedules, and batches.
+- `0004`: inbound webhooks.
+- `0005`: teams, members, invites, audits, and default-team backfill.
+- `0006`: metric events.
+
+`schema.sql` is for fresh environments only and does not replace migrations on an existing database. Back up D1 before production migration, apply migrations, then deploy the Worker.
+
+Existing projects join `team_default`, and existing API keys default to `notify:send`. The legacy synchronous `/api/notify` response remains compatible; only explicit scheduling options return 202.

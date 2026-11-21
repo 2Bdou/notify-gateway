@@ -1,21 +1,24 @@
-import { esc } from "./escape";
+import { attr, esc } from "./escape";
+import { I18N_MESSAGES, useTranslation } from "./i18n";
 
 export function layout(opts: { title: string; email?: string; active?: string; body: string; flash?: string }): string {
+  const { t } = useTranslation();
   const nav = opts.email
     ? `<aside class="side">
         <a class="brand" href="/dashboard">${mark}<span class="brand-text">Notify<small>Gateway</small></span></a>
         <nav>
-          ${navLink("/dashboard", "总览", opts.active)}
-          ${navLink("/projects", "项目", opts.active)}
-          ${navLink("/tasks", "任务", opts.active)}
-          ${navLink("/webhooks", "Webhook", opts.active)}
-          ${navLink("/teams", "团队", opts.active)}
-          ${navLink("/monitoring", "监控", opts.active)}
-          ${navLink("/settings", "设置", opts.active)}
+          ${navLink("/dashboard", `<span data-i18n="nav.dashboard">${t("nav.dashboard")}</span>`, opts.active)}
+          ${navLink("/projects", `<span data-i18n="nav.projects">${t("nav.projects")}</span>`, opts.active)}
+          ${navLink("/tasks", `<span data-i18n="nav.tasks">${t("nav.tasks")}</span>`, opts.active)}
+          ${navLink("/webhooks", `<span data-i18n="nav.webhooks">${t("nav.webhooks")}</span>`, opts.active)}
+          ${navLink("/teams", `<span data-i18n="nav.teams">${t("nav.teams")}</span>`, opts.active)}
+          ${navLink("/monitoring", `<span data-i18n="nav.monitoring">${t("nav.monitoring")}</span>`, opts.active)}
+          ${navLink("/settings", `<span data-i18n="nav.settings">${t("nav.settings")}</span>`, opts.active)}
         </nav>
+        <div class="locale-switch" id="i18n-switch" data-messages="${attr(JSON.stringify(I18N_MESSAGES))}"><button class="link" type="button" data-locale="zh">中文</button><span>/</span><button class="link" type="button" data-locale="en">EN</button></div>
         <div class="who">
           <div>${esc(opts.email)}</div>
-          <form method="post" action="/api/auth/logout"><button class="link" type="submit">退出</button></form>
+          <form method="post" action="/api/auth/logout"><button class="link" type="submit"><span data-i18n="nav.logout">${t("nav.logout")}</span></button></form>
         </div>
       </aside>`
     : "";
@@ -56,10 +59,32 @@ export function layout(opts: { title: string; email?: string; active?: string; b
 </head>
 <body class="${opts.email ? "app" : "gate"}">
   ${frame}
-  ${opts.email ? copyScript + taskListScript : ""}
+  ${opts.email ? copyScript + taskListScript + i18nScript : ""}
 </body>
 </html>`;
 }
+
+const i18nScript = `<script>
+(() => {
+  const root = document.getElementById("i18n-switch");
+  if (!root) return;
+  const messages = JSON.parse(root.dataset.messages || "{}");
+  const applyLocale = (locale) => {
+    const selected = locale === "en" ? "en" : "zh";
+    const dictionary = messages[selected] || messages.zh;
+    document.querySelectorAll("[data-i18n]").forEach((element) => {
+      const key = element.getAttribute("data-i18n");
+      if (dictionary[key]) element.textContent = dictionary[key];
+    });
+    document.documentElement.lang = selected === "en" ? "en" : "zh-CN";
+    localStorage.setItem("ng_locale", selected);
+  };
+  root.querySelectorAll("[data-locale]").forEach((button) => {
+    button.addEventListener("click", () => applyLocale(button.dataset.locale));
+  });
+  applyLocale(localStorage.getItem("ng_locale") === "en" ? "en" : "zh");
+})();
+</script>`;
 
 const skip = `<a class="skip" href="#content">跳到内容</a>`;
 
@@ -258,6 +283,8 @@ main a:not(.btn):hover { text-decoration: underline; text-underline-offset: 3px;
 .side nav a.on { background: var(--ink); color: var(--paper); }
 .side nav a:hover:not(.on) { background: rgba(26, 28, 25, 0.05); color: var(--ink); }
 .who { margin-top: auto; color: var(--muted); font-size: 12px; line-height: 1.45; word-break: break-all; }
+.locale-switch { display: flex; align-items: center; gap: 4px; margin: 8px 0 12px; color: var(--muted); font-size: 11px; }
+.locale-switch button { padding: 0; }
 .who form { margin-top: 4px; }
 main { padding: 22px 28px 36px; max-width: 1280px; }
 h1 {

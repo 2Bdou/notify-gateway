@@ -1,0 +1,16 @@
+# 团队管理
+
+项目、任务、Webhook 和通道设置均按团队隔离。升级后历史数据归入 `team_default`。
+
+## 角色
+
+| 角色   | 权限                             |
+| ------ | -------------------------------- |
+| owner  | 全部权限，含团队软删除           |
+| admin  | 团队、项目、设置管理             |
+| member | 项目写入和通知发送，不能管理设置 |
+| viewer | 只读                             |
+
+最后一个 owner 不能被降权或移除。团队软删除会同步停用项目并失效 KV 中的 API Key 映射。
+
+邀请链接默认 7 天有效，可撤销且只能使用一次。项目 API Key 另有 `team:read`、`project:write`、`notify:send`、`settings:manage` scope，通知入口强制要求 `notify:send`。
