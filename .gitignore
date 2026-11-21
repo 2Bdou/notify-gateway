@@ -8,3 +8,8 @@ uploads/
 agent-tools/
 .vscode/
 .idea/
+coverage/
+.playwright/
+test-results/
+.codeartsdoer/
+EXTENSION_TASK.md

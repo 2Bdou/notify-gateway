@@ -6,10 +6,12 @@
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types", "vitest/globals"],
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"]
 }

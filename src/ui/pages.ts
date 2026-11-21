@@ -1,6 +1,7 @@
+import { CHANNEL_LABELS, CHANNELS } from "../channels/names";
 import { maskKey } from "../projects";
 import type { PublicSettings } from "../settings";
-import type { Project, TaskRecord } from "../types";
+import type { Channel, Project, TaskRecord } from "../types";
 import { attr, esc } from "./escape";
 import { layout } from "./layout";
 
@@ -111,8 +112,7 @@ export function projectsPage(email: string, projects: Project[], flash?: string)
         <form method="post" action="/api/projects">
           <div class="create-bar">
             <div class="field"><label>项目名称</label><input name="name" required placeholder="例如 puratya-renew"></div>
-            <label class="chk"><input type="checkbox" name="channel_email" value="1" checked> 邮件</label>
-            <label class="chk"><input type="checkbox" name="channel_telegram" value="1" checked> Telegram</label>
+            ${channelCheckboxes(["email", "telegram"])}
             <button type="submit">新建项目</button>
           </div>
         </form>
@@ -134,9 +134,7 @@ export function projectDetailPage(
   opts: { revealedKey?: string; notifyUrl: string },
 ): string {
   const token = opts.revealedKey || "";
-  const secrets = token
-    ? `NOTIFY_URL=${opts.notifyUrl}\nNOTIFY_TOKEN=${token}`
-    : `NOTIFY_URL=${opts.notifyUrl}`;
+  const secrets = token ? `NOTIFY_URL=${opts.notifyUrl}\nNOTIFY_TOKEN=${token}` : `NOTIFY_URL=${opts.notifyUrl}`;
   const tokenBox = token
     ? `<div class="copyrow"><div class="keybox mono">${esc(token)}</div>
         <button type="button" class="ghost" data-copy="${attr(token)}">复制</button></div>
@@ -190,8 +188,7 @@ export function projectDetailPage(
             <div class="field">
               <label>通道与开关</label>
               <div class="channels">
-                <label class="chk"><input type="checkbox" name="channel_email" ${project.channels.includes("email") ? "checked" : ""}> 邮件</label>
-                <label class="chk"><input type="checkbox" name="channel_telegram" ${project.channels.includes("telegram") ? "checked" : ""}> Telegram</label>
+                ${channelCheckboxes(project.channels)}
                 <label class="chk"><input type="checkbox" name="enabled" ${project.enabled ? "checked" : ""}> 允许上报</label>
               </div>
             </div>
@@ -232,9 +229,7 @@ export function tasksPage(
   const offset = query.offset && query.offset > 0 ? query.offset : 0;
   const qs = taskQueryParams(query);
   const hasFilter = Boolean(query.projectId || query.status || query.from || query.to);
-  const banner = flash
-    ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>`
-    : "";
+  const banner = flash ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>` : "";
   const from = offset + 1;
   const to = Math.min(offset + items.length, total);
   const range = total ? `${from}-${to}` : "0";
@@ -264,11 +259,7 @@ export function tasksPage(
   });
 }
 
-export function taskDetailPage(
-  email: string,
-  task: TaskRecord,
-  projectName: string,
-): string {
+export function taskDetailPage(email: string, task: TaskRecord, projectName: string): string {
   const details = (task.data?.details || [])
     .map(
       (d) => `<tr>
@@ -323,9 +314,7 @@ export function settingsPage(
   flash?: { kind: "ok" | "err"; text: string },
   extras?: { notifyUrl: string },
 ): string {
-  const banner = flash
-    ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>`
-    : "";
+  const banner = flash ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>` : "";
   const notifyUrl = extras?.notifyUrl || "";
   return layout({
     title: "设置",
@@ -403,6 +392,13 @@ export function settingsPage(
   });
 }
 
+function channelCheckboxes(selected: Channel[]): string {
+  return CHANNELS.map(
+    (channel) =>
+      `<label class="chk"><input type="checkbox" name="channel_${channel}" value="1" ${selected.includes(channel) ? "checked" : ""}> ${esc(CHANNEL_LABELS[channel])}</label>`,
+  ).join("");
+}
+
 function taskQueryParams(query: {
   projectId?: string;
   status?: string;
@@ -419,7 +415,13 @@ function taskQueryParams(query: {
   return qs;
 }
 
-function taskFilterHiddens(query: { projectId?: string; status?: string; from?: string; to?: string; offset?: number }): string {
+function taskFilterHiddens(query: {
+  projectId?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+  offset?: number;
+}): string {
   const pairs: Array<[string, string | undefined]> = [
     ["project_id", query.projectId],
     ["status", query.status],
@@ -475,7 +477,8 @@ function taskTable(
   const pager = taskPager(query, total, opts.limit || 50, opts.offset || 0, opts.range || "0");
   const rowForms = items
     .map(
-      (t) => `<form id="del-task-${t.id}" method="post" action="/api/tasks/${t.id}" onsubmit="return confirm('确定删除这条任务？删除后不可恢复。')">${hiddens}</form>`,
+      (t) =>
+        `<form id="del-task-${t.id}" method="post" action="/api/tasks/${t.id}" onsubmit="return confirm('确定删除这条任务？删除后不可恢复。')">${hiddens}</form>`,
     )
     .join("");
 

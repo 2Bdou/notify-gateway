@@ -31,8 +31,7 @@ export function emailText(payload: NotifyPayload): string {
 }
 
 export function emailHtml(payload: NotifyPayload): string {
-  const tone =
-    payload.level === "success" ? "#3ecf8e" : payload.level === "partial" ? "#f5a524" : "#f31260";
+  const tone = payload.level === "success" ? "#3ecf8e" : payload.level === "partial" ? "#f5a524" : "#f31260";
   const rows = payload.data.details
     .map((d) => {
       const extra = escapeHtml(d.error || d.message || "");
@@ -110,9 +109,5 @@ export function telegramText(payload: NotifyPayload): string {
 }
 
 function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

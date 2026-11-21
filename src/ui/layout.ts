@@ -1,12 +1,6 @@
 import { esc } from "./escape";
 
-export function layout(opts: {
-  title: string;
-  email?: string;
-  active?: string;
-  body: string;
-  flash?: string;
-}): string {
+export function layout(opts: { title: string; email?: string; active?: string; body: string; flash?: string }): string {
   const nav = opts.email
     ? `<aside class="side">
         <a class="brand" href="/dashboard">${mark}<span class="brand-text">Notify<small>Gateway</small></span></a>

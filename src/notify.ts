@@ -1,5 +1,4 @@
-import { sendEmail } from "./channels/email";
-import { sendTelegram } from "./channels/telegram";
+import { CHANNELS, sendChannel } from "./channels/registry";
 import { getProjectByApiKey } from "./projects";
 import { clientIp, consumeRateLimit, rateLimits } from "./rate-limit";
 import { loadChannelConfig } from "./settings";
@@ -53,28 +52,24 @@ export async function handleNotify(env: Env, request: Request): Promise<Response
   const taskId = await insertTask(env, project.id, payload, { sendStatus: "pending" });
   const config = await loadChannelConfig(env);
 
-  const channels: Record<string, ChannelResult> = {};
+  const channels: Partial<Record<Channel, ChannelResult>> = {};
   const errors: string[] = [];
 
   await Promise.all(
-    (["email", "telegram"] as Channel[]).map(async (ch) => {
+    CHANNELS.map(async (ch) => {
       if (!active.includes(ch)) {
         channels[ch] = { status: "skipped" };
         return;
       }
-      const result =
-        ch === "email"
-          ? await sendEmail(config.smtp, config.smtpReady, payload)
-          : await sendTelegram(config.telegram, config.telegramReady, payload);
+      const result = await sendChannel(ch, config, payload);
       channels[ch] = result;
       if (result.status === "failed" && result.error) errors.push(`${ch}: ${result.error}`);
     }),
   );
 
-  const sendStatus = deriveSendStatus({
-    email: channels.email?.status,
-    telegram: channels.telegram?.status,
-  });
+  const sendStatus = deriveSendStatus(
+    Object.fromEntries(Object.entries(channels).map(([channel, result]) => [channel, result.status])),
+  );
 
   await updateTaskOutcome(env, taskId, {
     emailStatus: channels.email?.status,

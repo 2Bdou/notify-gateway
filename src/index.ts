@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { adminCount, attachSessionCookie, clearSessionCookie, createAdmin, loginAdmin, readSession } from "./auth";
 import { handleNotify } from "./notify";
 import {
@@ -26,13 +27,8 @@ import {
   tasksToCsv,
 } from "./tasks";
 import type { Channel, Env, SendStatus } from "./types";
-import {
-  assertProjectId,
-  assertTaskId,
-  parseIsoDate,
-} from "./validate";
-import { sendEmail } from "./channels/email";
-import { sendTelegram } from "./channels/telegram";
+import { assertProjectId, assertTaskId, parseIsoDate } from "./validate";
+import { CHANNEL_LABELS, CHANNELS, isChannel, sendChannel, validateChannelConfig } from "./channels/registry";
 import { buildNotifyUrl } from "./notify-url";
 import {
   applySettingsPatch,
@@ -90,6 +86,9 @@ app.get("/health", async (c) => {
     d1,
     smtpConfigured: channels.smtpReady,
     telegramConfigured: channels.telegramReady,
+    channels: Object.fromEntries(
+      CHANNELS.map((channel) => [channel, { configured: validateChannelConfig(channel, channels).ok }]),
+    ),
   });
 });
 
@@ -221,7 +220,7 @@ app.get("/tasks/:id", async (c) => {
   return c.html(taskDetailPage(session.email, task, project?.name || task.projectId));
 });
 
-async function saveSettingsHandler(c: import("hono").Context<App>) {
+async function saveSettingsHandler(c: Context<App>) {
   const session = (await readSession(c))!;
   const stored = (await loadStoredSettings(c.env)) || emptyStored();
   const patch = patchFromBody(await readBody(c));
@@ -241,7 +240,7 @@ async function saveSettingsHandler(c: import("hono").Context<App>) {
   return c.json({ success: true, item });
 }
 
-async function testChannelHandler(c: import("hono").Context<App>, channel: "email" | "telegram") {
+async function testChannelHandler(c: Context<App>, channel: Channel) {
   const stored = (await loadStoredSettings(c.env)) || emptyStored();
   const patch = patchFromBody(await readBody(c));
   const invalid = validateSettingsPatch(patch);
@@ -252,12 +251,9 @@ async function testChannelHandler(c: import("hono").Context<App>, channel: "emai
   const merged = applySettingsPatch(stored, patch);
   const config = resolveChannelConfig(merged, c.env);
   const payload = testPayload(channel);
-  const result =
-    channel === "email"
-      ? await sendEmail(config.smtp, config.smtpReady, payload)
-      : await sendTelegram(config.telegram, config.telegramReady, payload);
+  const result = await sendChannel(channel, config, payload);
   const text = result.mock
-    ? `${channel === "email" ? "邮件" : "Telegram"} 未配齐，已走 mock（${result.messageId}）`
+    ? `${CHANNEL_LABELS[channel]} 未配齐，已走 mock（${result.messageId}）`
     : result.status === "sent"
       ? `测试已发送（${result.messageId || "ok"}）`
       : `测试失败：${result.error || result.status}`;
@@ -376,7 +372,8 @@ app.post("/api/tasks/delete-filtered", async (c) => {
   const body = await readBody(c);
   const filter = parseTaskFilter(c, body);
   const deleted = await deleteTasksMatching(c.env, filter);
-  if (wantsHtml(c)) return c.redirect(tasksRedirect(c, body, `已删除筛选结果 ${deleted} 条`, undefined, { dropOffset: true }));
+  if (wantsHtml(c))
+    return c.redirect(tasksRedirect(c, body, `已删除筛选结果 ${deleted} 条`, undefined, { dropOffset: true }));
   return c.json({ success: true, deleted });
 });
 
@@ -399,7 +396,7 @@ app.notFound(async (c) => {
 
 export default app;
 
-async function requireAdmin(c: import("hono").Context<App>, next: () => Promise<void>) {
+async function requireAdmin(c: Context<App>, next: () => Promise<void>) {
   const session = await readSession(c);
   if (!session) {
     if (c.req.path.startsWith("/api/")) return c.json({ success: false, error: "unauthorized" }, 401);
@@ -408,7 +405,7 @@ async function requireAdmin(c: import("hono").Context<App>, next: () => Promise<
   await next();
 }
 
-async function updateProjectHandler(c: import("hono").Context<App>) {
+async function updateProjectHandler(c: Context<App>) {
   const id = c.req.param("id");
   if (!assertProjectId(id)) return fail(c, "invalid id", 400);
   const body = await readBody(c);
@@ -416,8 +413,7 @@ async function updateProjectHandler(c: import("hono").Context<App>) {
   if (body.name !== undefined) patch.name = str(body.name);
   if (
     body.channels !== undefined ||
-    body.channel_email !== undefined ||
-    body.channel_telegram !== undefined ||
+    CHANNELS.some((channel) => body[`channel_${channel}`] !== undefined) ||
     wantsHtml(c)
   ) {
     patch.channels = channelsFrom(body);
@@ -431,7 +427,7 @@ async function updateProjectHandler(c: import("hono").Context<App>) {
   return c.json({ success: true, item: publicProject(project) });
 }
 
-async function deleteProjectHandler(c: import("hono").Context<App>) {
+async function deleteProjectHandler(c: Context<App>) {
   const id = c.req.param("id");
   if (!assertProjectId(id)) return fail(c, "invalid id", 400);
   const ok = await softDeleteProject(c.env, id);
@@ -440,7 +436,7 @@ async function deleteProjectHandler(c: import("hono").Context<App>) {
   return c.json({ success: true });
 }
 
-async function deleteTaskHandler(c: import("hono").Context<App>) {
+async function deleteTaskHandler(c: Context<App>) {
   const id = c.req.param("id");
   const body = c.req.method === "GET" ? {} : await readBody(c);
   if (!assertTaskId(id)) {
@@ -456,7 +452,7 @@ async function deleteTaskHandler(c: import("hono").Context<App>) {
   return c.json({ success: true, deleted: 1 });
 }
 
-function parseTaskFilter(c: import("hono").Context<App>, body?: Record<string, unknown>) {
+function parseTaskFilter(c: Context<App>, body?: Record<string, unknown>) {
   const pick = (name: string) => str(body?.[name]) || c.req.query(name) || "";
   const projectId = pick("project_id") || undefined;
   const status = (pick("status") || undefined) as SendStatus | undefined;
@@ -480,7 +476,7 @@ function parseTaskFilter(c: import("hono").Context<App>, body?: Record<string, u
 }
 
 function tasksRedirect(
-  c: import("hono").Context<App>,
+  c: Context<App>,
   body: Record<string, unknown> | undefined,
   ok?: string,
   err?: string,
@@ -505,19 +501,16 @@ function nameMap(projects: { id: string; name: string }[]): Record<string, strin
 
 function channelsFrom(body: Record<string, unknown>): Channel[] {
   if (Array.isArray(body.channels)) {
-    return body.channels.filter((c): c is Channel => c === "email" || c === "telegram");
+    return body.channels.filter(isChannel);
   }
-  const out: Channel[] = [];
-  if (truthy(body.channel_email)) out.push("email");
-  if (truthy(body.channel_telegram)) out.push("telegram");
-  return out;
+  return CHANNELS.filter((channel) => truthy(body[`channel_${channel}`]));
 }
 
 function truthy(value: unknown): boolean {
   return value === true || value === 1 || value === "1" || value === "on" || value === "true";
 }
 
-async function readBody(c: import("hono").Context<App>): Promise<Record<string, unknown>> {
+async function readBody(c: Context<App>): Promise<Record<string, unknown>> {
   const type = c.req.header("content-type") || "";
   if (type.includes("application/json")) {
     try {
@@ -539,10 +532,14 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function wantsHtml(c: import("hono").Context): boolean {
+function wantsHtml(c: Context): boolean {
   const type = c.req.header("content-type") || "";
   const accept = c.req.header("accept") || "";
-  return type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data") || accept.includes("text/html");
+  return (
+    type.includes("application/x-www-form-urlencoded") ||
+    type.includes("multipart/form-data") ||
+    accept.includes("text/html")
+  );
 }
 
 function safeNext(value: string): string {
@@ -550,13 +547,12 @@ function safeNext(value: string): string {
   return "/dashboard";
 }
 
-async function notifyUrlFrom(c: import("hono").Context<App>): Promise<string> {
+async function notifyUrlFrom(c: Context<App>): Promise<string> {
   const stored = await loadStoredSettings(c.env);
   return buildNotifyUrl(stored?.publicHost || "", new URL(c.req.url).origin);
 }
 
-function fail(c: import("hono").Context<App>, error: string, status: 400 | 401 | 404) {
+function fail(c: Context<App>, error: string, status: 400 | 401 | 404) {
   if (wantsHtml(c)) return c.text(error, status);
   return c.json({ success: false, error }, status);
 }
-

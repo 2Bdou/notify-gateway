@@ -3,9 +3,7 @@ import { parseAuthMechanisms, pickAuthMechanism } from "../src/channels/smtp-aut
 
 describe("parseAuthMechanisms", () => {
   it("reads AUTH from a multi-line EHLO reply", () => {
-    const ehlo = ["250-smtp.example.com", "250-PIPELINING", "250-AUTH PLAIN LOGIN", "250 SIZE 1000"].join(
-      "\n",
-    );
+    const ehlo = ["250-smtp.example.com", "250-PIPELINING", "250-AUTH PLAIN LOGIN", "250 SIZE 1000"].join("\n");
     expect(parseAuthMechanisms(ehlo)).toEqual(["PLAIN", "LOGIN"]);
   });
 

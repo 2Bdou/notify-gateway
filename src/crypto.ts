@@ -23,13 +23,9 @@ export async function sha256Hex(value: string): Promise<string> {
 }
 
 export async function hmacSha256Hex(secret: string, value: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
   const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(value));
   return bytesToHex(new Uint8Array(sig));
 }
@@ -45,14 +41,8 @@ export async function hashApiKey(secret: string, apiKey: string): Promise<string
 
 export async function hashPassword(password: string, saltB64?: string): Promise<string> {
   const salt = saltB64 ? base64ToBytes(saltB64) : crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, [
-    "deriveBits",
-  ]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 100_000 },
-    key,
-    256,
-  );
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100_000 }, key, 256);
   return `${bytesToBase64(salt)}$${bytesToBase64(new Uint8Array(bits))}`;
 }
 
@@ -84,13 +74,9 @@ export async function signJwt(secret: string, payload: Record<string, unknown>):
   const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const body = b64url(JSON.stringify(payload));
   const data = `${header}.${body}`;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
   const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(data));
   return `${data}.${b64url(new Uint8Array(sig))}`;
 }
@@ -100,13 +86,9 @@ export async function verifyJwt<T>(secret: string, token: string): Promise<T | n
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
   const data = `${header}.${body}`;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["verify"],
-  );
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "verify",
+  ]);
   let sigBytes: Uint8Array;
   try {
     const padded = sig.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((sig.length + 3) % 4);
@@ -135,7 +117,5 @@ export function jwtSecret(envSecret?: string): string {
 }
 
 export function hmacSecret(envSecret?: string): string {
-  return envSecret && envSecret.length >= 16
-    ? envSecret
-    : "dev-only-hmac-secret-change-before-deploy";
+  return envSecret && envSecret.length >= 16 ? envSecret : "dev-only-hmac-secret-change-before-deploy";
 }

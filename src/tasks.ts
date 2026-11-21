@@ -33,14 +33,8 @@ export async function insertTask(
   return Number(result.meta.last_row_id);
 }
 
-export async function updateTaskOutcome(
-  env: Env,
-  id: number,
-  extra: Partial<TaskRecord>,
-): Promise<void> {
-  const sendStatus =
-    extra.sendStatus ||
-    deriveSendStatus({ email: extra.emailStatus, telegram: extra.telegramStatus });
+export async function updateTaskOutcome(env: Env, id: number, extra: Partial<TaskRecord>): Promise<void> {
+  const sendStatus = extra.sendStatus || deriveSendStatus({ email: extra.emailStatus, telegram: extra.telegramStatus });
   await env.DB.prepare(
     `UPDATE tasks SET
       email_status = ?, telegram_status = ?, email_message_id = ?, telegram_message_id = ?,
@@ -135,9 +129,7 @@ export async function listTasks(env: Env, filter: TaskFilter): Promise<{ items: 
       : TASK_LIST_MAX;
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), cap) : TASK_PAGE_SIZE;
   const offset = Number.isFinite(filter.offset) ? Math.max(Math.floor(filter.offset ?? 0), 0) : 0;
-  const rows = await env.DB.prepare(
-    `SELECT * FROM tasks ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
-  )
+  const rows = await env.DB.prepare(`SELECT * FROM tasks ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
     .bind(...binds, limit, offset)
     .all();
   return {
@@ -172,7 +164,9 @@ export async function deleteTasksMatching(
   filter: Pick<TaskFilter, "projectId" | "status" | "from" | "to">,
 ): Promise<number> {
   const { clause, binds } = taskWhere(filter);
-  const result = await env.DB.prepare(`DELETE FROM tasks ${clause}`).bind(...binds).run();
+  const result = await env.DB.prepare(`DELETE FROM tasks ${clause}`)
+    .bind(...binds)
+    .run();
   return Number(result.meta?.changes || 0);
 }
 

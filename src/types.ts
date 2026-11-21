@@ -1,4 +1,6 @@
-export type Channel = "email" | "telegram";
+import type { Channel } from "./channels/names";
+
+export type { Channel };
 export type Level = "success" | "partial" | "failed";
 export type ChannelStatus = "pending" | "sent" | "failed" | "skipped";
 export type SendStatus = "pending" | "sent" | "partial" | "failed";

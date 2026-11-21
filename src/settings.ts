@@ -1,13 +1,8 @@
+import { CHANNEL_LABELS } from "./channels/names";
 import { maskKey } from "./projects";
-import type { Env } from "./types";
+import type { Channel, Env } from "./types";
 import { validatePublicHost } from "./notify-url";
-import {
-  sanitizeEmail,
-  sanitizeFromAddress,
-  validSmtpHost,
-  validSmtpPort,
-  validTelegramChatId,
-} from "./validate";
+import { sanitizeEmail, sanitizeFromAddress, validSmtpHost, validSmtpPort, validTelegramChatId } from "./validate";
 
 export const SETTINGS_KEY = "settings:channels";
 
@@ -144,9 +139,7 @@ export function resolveChannelConfig(stored: StoredSettings | null, env: Env): C
   const smtpPassword =
     stored && stored.smtp.password !== undefined ? stored.smtp.password : fallback.smtp.password || "";
   const botToken =
-    stored && stored.telegram.botToken !== undefined
-      ? stored.telegram.botToken
-      : fallback.telegram.botToken || "";
+    stored && stored.telegram.botToken !== undefined ? stored.telegram.botToken : fallback.telegram.botToken || "";
 
   const smtp: SmtpConfig = {
     host: pick(stored?.smtp.host, fallback.smtp.host),
@@ -241,8 +234,8 @@ export async function loadChannelConfig(env: Env): Promise<ChannelConfig> {
   return resolveChannelConfig(await loadStoredSettings(env), env);
 }
 
-export function testPayload(channel: "email" | "telegram") {
-  const title = channel === "email" ? "SMTP 测试" : "Telegram 测试";
+export function testPayload(channel: Channel) {
+  const title = `${CHANNEL_LABELS[channel]} 测试`;
   return {
     source: "notify-gateway",
     title,
@@ -303,10 +296,7 @@ function pick(stored: string | undefined, fallback: string): string {
 
 function normalizeStored(raw: Record<string, unknown>): StoredSettings {
   const smtp = (raw.smtp && typeof raw.smtp === "object" ? raw.smtp : raw) as Record<string, unknown>;
-  const telegram = (raw.telegram && typeof raw.telegram === "object" ? raw.telegram : {}) as Record<
-    string,
-    unknown
-  >;
+  const telegram = (raw.telegram && typeof raw.telegram === "object" ? raw.telegram : {}) as Record<string, unknown>;
   const out = emptyStored();
   out.smtp.host = str(smtp.host);
   out.smtp.port = str(smtp.port);

@@ -29,7 +29,9 @@ export async function getProjectByApiKey(env: Env, apiKey: string): Promise<Proj
   }
   const row = await env.DB.prepare(
     "SELECT id, name, api_key, api_key_hash, channels, enabled, deleted, created_at, updated_at FROM projects WHERE api_key_hash = ? AND deleted = 0",
-  ).bind(hash).first();
+  )
+    .bind(hash)
+    .first();
   return row ? rowToProject(row) : null;
 }
 
@@ -86,9 +88,7 @@ export async function softDeleteProject(env: Env, id: string): Promise<boolean> 
   current.updatedAt = new Date().toISOString();
   await env.NOTIFY_KV.delete(`project_key:${current.apiKeyHash}`);
   await env.NOTIFY_KV.put(`project:${current.id}`, JSON.stringify(current));
-  await env.DB.prepare(
-    "UPDATE projects SET deleted = 1, enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ?",
-  )
+  await env.DB.prepare("UPDATE projects SET deleted = 1, enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ?")
     .bind(current.updatedAt, current.updatedAt, current.id)
     .run();
   return true;
