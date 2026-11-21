@@ -1,6 +1,6 @@
 # Notify Gateway
 
-续期和备份任务的通知中转站。多个项目共用一个网关，各自一把 API Key，按项目开关把结构化结果发到邮件和 Telegram。
+续期和备份任务的多通道通知中转站。多个项目共用一个网关，各自一把 API Key，按项目开关把结构化结果发到邮件、Telegram、Slack、Discord、Webhook、PushDeer、Server酱、Bark、飞书、钉钉、企业微信和 Matrix。
 
 技术栈：Cloudflare Workers + KV + D1。管理后台是 Worker 直接输出的 HTML。
 
@@ -16,8 +16,11 @@
 - 任务写入 D1，后台可按项目、发送状态、时间筛选；支持勾选批量删除、单条删除，并下载 CSV
 - IP 60 次/分钟、项目 120 次/分钟限流（可用 `RATE_LIMIT_IP` / `RATE_LIMIT_PROJECT` 调整）；正文不超过 5000 字
 - 邮件失败最多尝试 2 次，Telegram 最多尝试 3 次
-- 后台「设置」页配置整站 SMTP / Telegram，保存后通常立即生效（KV 全球同步可能有短暂延迟）
-- 本地没配 SMTP / Bot 时走 mock，接口和后台仍可完整演示
+- 后台「设置」页配置 12 个通道，支持密码掩码、独立测试按钮、环境变量回退和指数退避重试
+- Slack 支持 Webhook / Bot Token、blocks、附件和线程回复；Discord 支持 embed、链接按钮和 429 自动退避
+- 通用 Webhook 支持自定义 Header / Body、HMAC-SHA256 签名和 SSRF 防护；群机器人支持卡片与 @ 所有人
+- Matrix 支持普通房间消息与历史读取；Megolm 加密房间需要设备密钥会话，当前版本会明确拒绝而不是降级为明文
+- 本地未配齐通道时走 mock，接口和后台仍可完整演示
 
 ## 本地运行
 
@@ -57,12 +60,12 @@ Cloudflare 的按钮只认 `github.com` / `gitlab.com` 的**公开**仓库，会
 
 把仓库推到 GitHub 后，在 **Settings → Secrets and variables → Actions** 加：
 
-| Secret | 说明 |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | 自定义 Token：Workers Scripts Edit、Workers KV Storage Edit、D1 Edit、Account Settings Read |
-| `CLOUDFLARE_ACCOUNT_ID` | Dashboard 右侧 Account ID |
-| `JWT_SECRET` | `openssl rand -base64 48` |
-| `KEY_HMAC_SECRET` | 另生成一串，不要和 JWT 相同 |
+| Secret                  | 说明                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`  | 自定义 Token：Workers Scripts Edit、Workers KV Storage Edit、D1 Edit、Account Settings Read |
+| `CLOUDFLARE_ACCOUNT_ID` | Dashboard 右侧 Account ID                                                                   |
+| `JWT_SECRET`            | `openssl rand -base64 48`                                                                   |
+| `KEY_HMAC_SECRET`       | 另生成一串，不要和 JWT 相同                                                                 |
 
 推到 `main` 或手动 **Run workflow** 就会：跑测试 → 没有真实 ID 时自动建 `notify-projects` / `notify-tasks` → 建表 → 部署 Worker → 写入两个 Secret。
 
@@ -89,35 +92,35 @@ Workers 没有完整 Node 运行时，邮件通道用 `cloudflare:sockets` 直�
 
 ## SMTP 排查
 
-| 报错 | 原因 |
-| --- | --- |
-| `504 5.7.4 Unsupported authentication mechanism` | 服务器不支持 `AUTH LOGIN`。程序会优先尝试 `AUTH PLAIN`；两者都不支持时会直接报出服务器广播的机制 |
-| `535 5.7.8 Authentication failed` | 用户名或密码不对。常见原因是授权码尾部带了空格 / 换行，或用了登录密码而不是客户端授权码 |
-| `SMTP timeout` | 连接或 TLS 阶段失败。检查端口（465 隐式 TLS，587 / 2525 STARTTLS），以及服务商是否限制 Cloudflare 出站 |
-| `Connections to port 25 are prohibited` | Cloudflare Workers 禁止出站 25 端口，换 465 / 587 / 2525 |
+| 报错                                             | 原因                                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `504 5.7.4 Unsupported authentication mechanism` | 服务器不支持 `AUTH LOGIN`。程序会优先尝试 `AUTH PLAIN`；两者都不支持时会直接报出服务器广播的机制       |
+| `535 5.7.8 Authentication failed`                | 用户名或密码不对。常见原因是授权码尾部带了空格 / 换行，或用了登录密码而不是客户端授权码                |
+| `SMTP timeout`                                   | 连接或 TLS 阶段失败。检查端口（465 隐式 TLS，587 / 2525 STARTTLS），以及服务商是否限制 Cloudflare 出站 |
+| `Connections to port 25 are prohibited`          | Cloudflare Workers 禁止出站 25 端口，换 465 / 587 / 2525                                               |
 
 设置页的「测试邮件」会直接显示服务器原始响应；先测试、再保存。
 
 ## 接口
 
-| 路径 | 方法 | 说明 |
-| --- | --- | --- |
-| `/api/setup` | POST | 首次创建管理员（表单） |
-| `/api/notify` | POST | 项目 Key 上报 |
-| `/api/auth/login` | POST | 登录，返回 JWT |
-| `/api/auth/logout` | POST | 登出 |
-| `/api/projects` | GET / POST | 项目列表 / 新建 |
-| `/api/projects/:id` | PUT / DELETE | 编辑 / 软删除 |
-| `/api/projects/:id/regenerate` | POST | 轮换 Key |
-| `/api/tasks` | GET | 任务列表 |
-| `/api/tasks/delete` | POST | 按 ID 批量删除（表单 `ids` 或 JSON `{ ids: number[] }`） |
-| `/api/tasks/delete-filtered` | POST | 删除当前筛选条件下的全部任务 |
-| `/api/tasks/:id` | GET / DELETE | 任务详情 / 删除一条 |
-| `/api/tasks/export` | GET | 发送日志 CSV |
-| `/api/settings` | GET / PUT | 通道设置（密码只回显掩码） |
-| `/api/settings/test-email` | POST | 试发邮件 |
-| `/api/settings/test-telegram` | POST | 试发 Telegram |
-| `/health` | GET | KV / D1 / 通道是否已配齐 |
+| 路径                           | 方法         | 说明                                                     |
+| ------------------------------ | ------------ | -------------------------------------------------------- |
+| `/api/setup`                   | POST         | 首次创建管理员（表单）                                   |
+| `/api/notify`                  | POST         | 项目 Key 上报                                            |
+| `/api/auth/login`              | POST         | 登录，返回 JWT                                           |
+| `/api/auth/logout`             | POST         | 登出                                                     |
+| `/api/projects`                | GET / POST   | 项目列表 / 新建                                          |
+| `/api/projects/:id`            | PUT / DELETE | 编辑 / 软删除                                            |
+| `/api/projects/:id/regenerate` | POST         | 轮换 Key                                                 |
+| `/api/tasks`                   | GET          | 任务列表                                                 |
+| `/api/tasks/delete`            | POST         | 按 ID 批量删除（表单 `ids` 或 JSON `{ ids: number[] }`） |
+| `/api/tasks/delete-filtered`   | POST         | 删除当前筛选条件下的全部任务                             |
+| `/api/tasks/:id`               | GET / DELETE | 任务详情 / 删除一条                                      |
+| `/api/tasks/export`            | GET          | 发送日志 CSV                                             |
+| `/api/settings`                | GET / PUT    | 通道设置（密码只回显掩码）                               |
+| `/api/settings/test-:channel`  | POST         | 试发指定通道，12 个通道均有对应表单按钮                  |
+| `/api/settings/test/:channel`  | POST         | 通用 JSON 测试入口                                       |
+| `/health`                      | GET          | KV / D1 / 通道是否已配齐                                 |
 
 表里只列 JSON / 表单接口；`/setup`、`/login`、`/dashboard` 等 HTML 页面路由，以及表单提交用的 `POST /api/projects/:id`、`POST /api/tasks/:id` 未列出。
 
@@ -125,12 +128,12 @@ Workers 没有完整 Node 运行时，邮件通道用 `cloudflare:sockets` 直�
 
 KV
 
-| Key | 含义 |
-| --- | --- |
-| `admin:{email}` | 管理员密码哈希 |
-| `project:{id}` | 项目 JSON |
-| `project_key:{keyHash}` | Key → 项目 ID |
-| `ratelimit:*` | 限流计数 |
-| `settings:channels` | 后台配置的 SMTP / Telegram |
+| Key                     | 含义                       |
+| ----------------------- | -------------------------- |
+| `admin:{email}`         | 管理员密码哈希             |
+| `project:{id}`          | 项目 JSON                  |
+| `project_key:{keyHash}` | Key → 项目 ID              |
+| `ratelimit:*`           | 限流计数                   |
+| `settings:channels`     | 后台配置的 SMTP / Telegram |
 
 D1 表：`admins`、`projects`、`tasks`。项目删除是软删，任务历史保留，对应 Key 映射立即失效。

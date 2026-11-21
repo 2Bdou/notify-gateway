@@ -293,8 +293,14 @@ app.get("/api/settings", async (c) => {
 app.put("/api/settings", saveSettingsHandler);
 app.post("/api/settings", saveSettingsHandler);
 
-app.post("/api/settings/test-email", (c) => testChannelHandler(c, "email"));
-app.post("/api/settings/test-telegram", (c) => testChannelHandler(c, "telegram"));
+for (const channel of CHANNELS) {
+  app.post(`/api/settings/test-${channel}`, (c) => testChannelHandler(c, channel));
+}
+app.post("/api/settings/test/:channel", (c) => {
+  const channel = c.req.param("channel");
+  if (!isChannel(channel)) return c.json({ success: false, error: "unknown channel" }, 404);
+  return testChannelHandler(c, channel);
+});
 
 app.get("/api/projects", async (c) => {
   const projects = await listProjects(c.env);

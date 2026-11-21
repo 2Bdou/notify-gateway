@@ -1,6 +1,9 @@
-import { CHANNEL_LABELS, CHANNELS } from "../channels/names";
+import { CHANNEL_LABELS, CHANNELS, EXTENDED_CHANNELS } from "../channels/names";
+import type { ExtendedChannel } from "../channels/names";
+import { CHANNEL_SETTING_FIELDS } from "../channels/settings-schema";
+import type { SettingField } from "../channels/settings-schema";
 import { maskKey } from "../projects";
-import type { PublicSettings } from "../settings";
+import type { PublicIntegration, PublicSettings } from "../settings";
 import type { Channel, Project, TaskRecord } from "../types";
 import { attr, esc } from "./escape";
 import { layout } from "./layout";
@@ -322,7 +325,7 @@ export function settingsPage(
     active: "/settings",
     body: `
       <h1>系统设置</h1>
-      <p class="sub">整站一份 SMTP 和 Telegram。项目页只控制通道开关。JWT / HMAC 仍在 Cloudflare Secret。</p>
+      <p class="sub">统一配置 12 个通知通道。项目页控制通道开关，密钥只以掩码展示，留空不会覆盖已保存值。</p>
       ${banner}
       <div class="card mb">
         <form method="post" action="/api/settings">
@@ -388,8 +391,50 @@ export function settingsPage(
             </div>
           </form>
         </div>
+        ${EXTENDED_CHANNELS.map((channel) => integrationSettingsCard(channel, settings.integrations[channel])).join("")}
       </div>`,
   });
+}
+
+function integrationSettingsCard(channel: ExtendedChannel, settings: PublicIntegration): string {
+  const fields = CHANNEL_SETTING_FIELDS[channel].map((field) => integrationField(channel, field, settings)).join("");
+  return `<div class="card" id="settings-${channel}">
+    <strong>${esc(CHANNEL_LABELS[channel])}</strong>
+    <p class="hint">${settings.ready ? "配置完整，上报会真实发送。" : "未配齐必填项时走 mock，不会向外部服务发请求。"}</p>
+    <form method="post" action="/api/settings">
+      ${fields}
+      <div class="row">
+        <button type="submit">保存${esc(CHANNEL_LABELS[channel])}设置</button>
+        <button class="ghost" type="submit" formaction="/api/settings/test-${channel}">发送测试消息</button>
+      </div>
+    </form>
+  </div>`;
+}
+
+function integrationField(channel: ExtendedChannel, field: SettingField, settings: PublicIntegration): string {
+  const name = `${channel}_${field.key}`;
+  const value = settings.fields[field.key] || "";
+  const masked = settings.secretSet[field.key] ? `<span class="mono">已保存 ${esc(value)}</span>` : "";
+  const label = `<label>${esc(field.label)} ${masked}</label>`;
+  const placeholder = field.secret && settings.secretSet[field.key] ? "留空则不修改" : field.placeholder || "";
+  let input: string;
+  if (field.kind === "select") {
+    const options = (field.options || [])
+      .map(
+        (option) =>
+          `<option value="${attr(option.value)}" ${value === option.value ? "selected" : ""}>${esc(option.label)}</option>`,
+      )
+      .join("");
+    input = `<select name="${attr(name)}">${options}</select>`;
+  } else if (field.kind === "textarea") {
+    input = `<textarea name="${attr(name)}" rows="4" placeholder="${attr(placeholder)}" autocomplete="off">${field.secret ? "" : esc(value)}</textarea>`;
+  } else {
+    input = `<input name="${attr(name)}" type="${field.kind === "password" ? "password" : "text"}" value="${field.secret ? "" : attr(value)}" placeholder="${attr(placeholder)}" autocomplete="${field.secret ? "new-password" : "off"}">`;
+  }
+  const clear = field.secret
+    ? `<label class="chk gap"><input type="checkbox" name="clear_${attr(name)}" value="1"> 清除已保存的${esc(field.label)}</label>`
+    : "";
+  return `<div class="field">${label}${input}</div>${clear}`;
 }
 
 function channelCheckboxes(selected: Channel[]): string {

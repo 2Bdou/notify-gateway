@@ -1,12 +1,29 @@
 import type { ChannelConfig } from "../settings";
 import type { ChannelResult, NotifyPayload } from "../types";
 import { mockResult as mockEmailResult, sendEmail, validateConfig as validateEmailConfig } from "./email";
-import { CHANNELS, CHANNEL_LABELS, isChannel } from "./names";
+import { integrationRegistry } from "./integrations";
+import { CHANNELS, CHANNEL_LABELS, EXTENDED_CHANNELS, isChannel } from "./names";
+import type { Channel, ExtendedChannel } from "./names";
 import { mockResult as mockTelegramResult, sendTelegram, validateConfig as validateTelegramConfig } from "./telegram";
-import type { ChannelRegistry, ConfigValidation } from "./types";
-import type { Channel } from "./names";
+import type { ChannelRegistry, ConfigValidation, RegisteredChannel } from "./types";
 
 export { CHANNELS, CHANNEL_LABELS, isChannel };
+
+const extendedRegistry = Object.fromEntries(
+  EXTENDED_CHANNELS.map((channel) => {
+    const integration = integrationRegistry[channel];
+    return [
+      channel,
+      {
+        label: integration.label,
+        send: (config: ChannelConfig, payload: NotifyPayload) =>
+          integration.send(config.integrations[channel], config.integrationReady[channel], payload),
+        validateConfig: (config: ChannelConfig) => integration.validateConfig(config.integrations[channel]),
+        mockResult: integration.mockResult,
+      },
+    ];
+  }),
+) as Record<ExtendedChannel, RegisteredChannel>;
 
 export const channelRegistry: ChannelRegistry = {
   email: {
@@ -21,6 +38,7 @@ export const channelRegistry: ChannelRegistry = {
     validateConfig: (config) => validateTelegramConfig(config.telegram),
     mockResult: mockTelegramResult,
   },
+  ...extendedRegistry,
 };
 
 export function sendChannel(channel: Channel, config: ChannelConfig, payload: NotifyPayload): Promise<ChannelResult> {
