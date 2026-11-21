@@ -167,3 +167,14 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_team ON audit_logs(team_id, created_at
 CREATE INDEX IF NOT EXISTS idx_projects_team ON projects(team_id, deleted);
 CREATE INDEX IF NOT EXISTS idx_tasks_team ON tasks(team_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_team ON webhook_endpoints(team_id);
+
+CREATE TABLE IF NOT EXISTS metric_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value REAL NOT NULL,
+  labels TEXT NOT NULL DEFAULT '{}',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_metric_events_team_name ON metric_events(team_id, name, created_at);

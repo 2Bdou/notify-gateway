@@ -10,6 +10,7 @@ export function layout(opts: { title: string; email?: string; active?: string; b
           ${navLink("/tasks", "任务", opts.active)}
           ${navLink("/webhooks", "Webhook", opts.active)}
           ${navLink("/teams", "团队", opts.active)}
+          ${navLink("/monitoring", "监控", opts.active)}
           ${navLink("/settings", "设置", opts.active)}
         </nav>
         <div class="who">

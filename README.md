@@ -26,6 +26,8 @@
 - 后台 `/webhooks` 支持端点新建、编辑、启停、测试和删除，签名密钥只完整显示一次
 - 多租户支持 owner / admin / member / viewer 角色、团队邀请链接、成员管理和审计日志；项目、任务、Webhook 与通道设置按团队隔离
 - 项目 API Key 支持 `team:read`、`project:write`、`notify:send`、`settings:manage` 作用域，通知入口强制校验 `notify:send`
+- 指标同时写入 D1 和可选 Workers Analytics Engine，`/monitoring` 提供 ECharts 趋势、Top 错误和通道健康度，`/metrics` 导出 Prometheus 格式
+- 每分钟检查失败率 >5%、平均延迟 >5 秒、队列积压 >1000，告警发送到「内部告警项目」并有 15 分钟冷却
 - 本地未配齐通道时走 mock，接口和后台仍可完整演示
 
 ## 本地运行

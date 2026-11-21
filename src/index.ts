@@ -23,6 +23,8 @@ import {
   updateTeamMemberRole,
 } from "./auth/team";
 import type { ApiScope, TeamContext } from "./auth/team";
+import { runAllAlertChecks } from "./metrics/alerts";
+import { dashboardMetrics, prometheusMetrics } from "./metrics/collector";
 import { handleNotify } from "./notify";
 import {
   createProject,
@@ -69,6 +71,7 @@ import {
 import { isWebhookProvider } from "./webhooks/types";
 import { webhooksPage } from "./ui/webhooks";
 import { invitePage, teamsPage } from "./ui/teams";
+import { metricsPage } from "./ui/metrics";
 import {
   applySettingsPatch,
   emptyStored,
@@ -129,6 +132,15 @@ app.get("/health", async (c) => {
       CHANNELS.map((channel) => [channel, { configured: validateChannelConfig(channel, channels).ok }]),
     ),
   });
+});
+
+app.get("/metrics", async (c) => {
+  const configured = c.env.METRICS_TOKEN;
+  if (configured && c.req.header("Authorization") !== `Bearer ${configured}`) {
+    return c.json({ success: false, error: "unauthorized" }, 401);
+  }
+  const body = await prometheusMetrics(c.env, c.req.query("team"));
+  return new Response(body, { headers: { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" } });
 });
 
 app.post("/api/notify", async (c) => {
@@ -208,6 +220,8 @@ app.post("/join", async (c) => {
   return c.redirect("/teams");
 });
 
+app.use("/monitoring", requireAdmin);
+app.use("/api/metrics", requireAdmin);
 app.use("/dashboard", requireAdmin);
 app.use("/projects", requireAdmin);
 app.use("/projects/*", requireAdmin);
@@ -228,6 +242,18 @@ app.use("/api/tasks", requireAdmin);
 app.use("/api/tasks/*", requireAdmin);
 app.use("/api/settings", requireAdmin);
 app.use("/api/settings/*", requireAdmin);
+
+app.get("/monitoring", async (c) => {
+  const session = (await readSession(c))!;
+  const metrics = await dashboardMetrics(c.env, c.get("team").team.id);
+  return c.html(metricsPage(session.email, metrics));
+});
+
+app.get("/api/metrics", async (c) => {
+  const rawHours = Number(c.req.query("hours") || 24);
+  const hours = Number.isFinite(rawHours) ? Math.min(168, Math.max(1, Math.floor(rawHours))) : 24;
+  return c.json(await dashboardMetrics(c.env, c.get("team").team.id, hours));
+});
 
 app.get("/dashboard", async (c) => {
   const session = (await readSession(c))!;
@@ -739,7 +765,9 @@ export default {
   },
   queue: handleScheduledQueue,
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([processDueSchedules(env), processDueBatches(env)]).then(() => undefined));
+    ctx.waitUntil(
+      Promise.all([processDueSchedules(env), processDueBatches(env), runAllAlertChecks(env)]).then(() => undefined),
+    );
   },
 };
 

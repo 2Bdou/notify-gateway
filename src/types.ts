@@ -17,6 +17,9 @@ export interface Env {
   DB: D1Database;
   TEAM_ID?: string;
   NOTIFY_QUEUE?: Queue<ScheduledQueueMessage>;
+  ANALYTICS?: AnalyticsEngineDataset;
+  METRICS_TOKEN?: string;
+  ALERT_PROJECT_ID?: string;
   JWT_SECRET?: string;
   KEY_HMAC_SECRET?: string;
   SMTP_HOST?: string;

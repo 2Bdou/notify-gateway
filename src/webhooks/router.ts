@@ -1,5 +1,6 @@
 import { insertTask } from "../tasks";
 import { dispatchPayload } from "../notify";
+import { recordRateLimitHit } from "../metrics/collector";
 import { getProject } from "../projects";
 import { clientIp, consumeRateLimit } from "../rate-limit";
 import type { Env, Project } from "../types";
@@ -24,9 +25,15 @@ export async function handleInboundWebhook(
   const limits = webhookRateLimits(env);
   const ip = clientIp(request);
   const ipLimit = await consumeRateLimit(env.NOTIFY_KV, `webhook:ip:${ip}`, limits.ip);
-  if (!ipLimit.allowed) return rateLimited("ip", ipLimit.retryAfter);
+  if (!ipLimit.allowed) {
+    await recordRateLimitHit(env, "webhook:ip");
+    return rateLimited("ip", ipLimit.retryAfter);
+  }
   const providerLimit = await consumeRateLimit(env.NOTIFY_KV, `webhook:provider:${provider}`, limits.provider);
-  if (!providerLimit.allowed) return rateLimited("provider", providerLimit.retryAfter);
+  if (!providerLimit.allowed) {
+    await recordRateLimitHit(env, "webhook:provider");
+    return rateLimited("provider", providerLimit.retryAfter);
+  }
 
   const endpoints = await listWebhookEndpoints(env, provider, true);
   const url = new URL(request.url);
@@ -36,7 +43,10 @@ export async function handleInboundWebhook(
   const project = await getProject(env, endpoint.projectId);
   if (!project || !project.enabled) return webhookJson({ success: false, error: "project is unavailable" }, 403);
   const projectLimit = await consumeRateLimit(env.NOTIFY_KV, `webhook:project:${project.id}`, limits.project);
-  if (!projectLimit.allowed) return rateLimited("project", projectLimit.retryAfter);
+  if (!projectLimit.allowed) {
+    await recordRateLimitHit(env, "webhook:project");
+    return rateLimited("project", projectLimit.retryAfter);
+  }
 
   if (Number(request.headers.get("content-length") || 0) > BODY_MAX) {
     return webhookJson({ success: false, error: "payload too large" }, 413);

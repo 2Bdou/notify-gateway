@@ -1,5 +1,6 @@
 import { CHANNELS, sendChannel } from "./channels/registry";
 import { getProjectByApiKey } from "./projects";
+import { recordSendResult, recordRateLimitHit } from "./metrics/collector";
 import { clientIp, consumeRateLimit, rateLimits } from "./rate-limit";
 import { scheduleBatch } from "./scheduler/batch";
 import { scheduleNotify } from "./scheduler/delayed";
@@ -65,13 +66,15 @@ export async function dispatchPayload(
       }
       channels[channel] = result;
       if (result.status === "failed" && result.error) errors.push(`${channel}: ${result.error}`);
+      const latencyMs = Date.now() - startedAt;
+      await recordSendResult(env, channel, result, latencyMs).catch(() => undefined);
       await recordDeliveryAttempt(env, {
         taskId,
         channel,
         attempt,
         status: result.status,
         error: result.error,
-        latencyMs: Date.now() - startedAt,
+        latencyMs,
       }).catch(() => undefined);
     }),
   );
@@ -95,6 +98,7 @@ export async function handleNotify(env: Env, request: Request): Promise<Response
   const ip = clientIp(request);
   const ipLimit = await consumeRateLimit(env.NOTIFY_KV, `ip:${ip}`, limits.ip);
   if (!ipLimit.allowed) {
+    await recordRateLimitHit(env, "ip");
     return json({ success: false, error: "rate limited (ip)" }, 429, {
       "Retry-After": String(ipLimit.retryAfter),
     });
@@ -119,6 +123,7 @@ export async function handleNotify(env: Env, request: Request): Promise<Response
 
   const projLimit = await consumeRateLimit(env.NOTIFY_KV, `project:${project.id}`, limits.project);
   if (!projLimit.allowed) {
+    await recordRateLimitHit(env, "project");
     return json({ success: false, error: "rate limited (project)" }, 429, {
       "Retry-After": String(projLimit.retryAfter),
     });

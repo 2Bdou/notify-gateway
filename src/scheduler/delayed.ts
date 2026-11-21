@@ -1,3 +1,4 @@
+import { recordQueueDepth } from "../metrics/collector";
 import { dispatchPayload } from "../notify";
 import { getProject } from "../projects";
 import { getTask } from "../tasks";
@@ -95,6 +96,12 @@ export async function runScheduledNotify(env: Env, scheduleId: string): Promise<
 }
 
 export async function processDueSchedules(env: Env, limit = 10): Promise<number> {
+  const depth = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM scheduled_tasks WHERE status IN ('scheduled', 'retry')",
+  )
+    .bind()
+    .first<{ n: number }>();
+  await recordQueueDepth(env, Number(depth?.n || 0)).catch(() => undefined);
   const now = new Date().toISOString();
   const stale = new Date(Date.now() - 5 * 60_000).toISOString();
   const rows = await env.DB.prepare(
