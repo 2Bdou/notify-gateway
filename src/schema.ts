@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS projects (
   api_key TEXT NOT NULL,
   api_key_hash TEXT NOT NULL,
   channels TEXT DEFAULT '["email","telegram"]',
+  template TEXT DEFAULT '{}',
   enabled INTEGER DEFAULT 1,
   deleted INTEGER DEFAULT 0,
   deleted_at DATETIME,

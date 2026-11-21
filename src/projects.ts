@@ -1,10 +1,11 @@
+import { isChannel } from "./channels/names";
 import { generateApiKey, hashApiKey, hmacSecret, newId } from "./crypto";
 import type { Channel, Env, Project } from "./types";
 import { uniqueChannels } from "./validate";
 
 export async function listProjects(env: Env): Promise<Project[]> {
   const rows = await env.DB.prepare(
-    "SELECT id, name, api_key, api_key_hash, channels, enabled, deleted, created_at, updated_at FROM projects WHERE deleted = 0 ORDER BY created_at DESC",
+    "SELECT id, name, api_key, api_key_hash, channels, template, enabled, deleted, created_at, updated_at FROM projects WHERE deleted = 0 ORDER BY created_at DESC",
   ).all();
   return (rows.results || []).map(rowToProject);
 }
@@ -14,8 +15,8 @@ export async function getProject(env: Env, id: string, includeDeleted = false): 
   if (kv && (includeDeleted || !kv.deleted)) return kv;
 
   const sql = includeDeleted
-    ? "SELECT id, name, api_key, api_key_hash, channels, enabled, deleted, created_at, updated_at FROM projects WHERE id = ?"
-    : "SELECT id, name, api_key, api_key_hash, channels, enabled, deleted, created_at, updated_at FROM projects WHERE id = ? AND deleted = 0";
+    ? "SELECT id, name, api_key, api_key_hash, channels, template, enabled, deleted, created_at, updated_at FROM projects WHERE id = ?"
+    : "SELECT id, name, api_key, api_key_hash, channels, template, enabled, deleted, created_at, updated_at FROM projects WHERE id = ? AND deleted = 0";
   const row = await env.DB.prepare(sql).bind(id).first();
   return row ? rowToProject(row) : null;
 }
@@ -28,7 +29,7 @@ export async function getProjectByApiKey(env: Env, apiKey: string): Promise<Proj
     if (project && project.apiKeyHash === hash) return project;
   }
   const row = await env.DB.prepare(
-    "SELECT id, name, api_key, api_key_hash, channels, enabled, deleted, created_at, updated_at FROM projects WHERE api_key_hash = ? AND deleted = 0",
+    "SELECT id, name, api_key, api_key_hash, channels, template, enabled, deleted, created_at, updated_at FROM projects WHERE api_key_hash = ? AND deleted = 0",
   )
     .bind(hash)
     .first();
@@ -45,6 +46,7 @@ export async function createProject(env: Env, name: string, channels?: Channel[]
     apiKey,
     apiKeyHash,
     channels: uniqueChannels(channels?.length ? channels : ["email", "telegram"]),
+    template: {},
     enabled: true,
     deleted: false,
     createdAt: now,
@@ -64,6 +66,21 @@ export async function updateProject(
   if (patch.name !== undefined) current.name = patch.name.trim();
   if (patch.channels) current.channels = uniqueChannels(patch.channels);
   if (patch.enabled !== undefined) current.enabled = patch.enabled;
+  current.updatedAt = new Date().toISOString();
+  await persistProject(env, current, false);
+  return current;
+}
+
+export async function updateProjectTemplate(
+  env: Env,
+  id: string,
+  channel: Channel,
+  source: string | null,
+): Promise<Project | null> {
+  const current = await getProject(env, id);
+  if (!current) return null;
+  if (source === null) delete current.template[channel];
+  else current.template[channel] = source;
   current.updatedAt = new Date().toISOString();
   await persistProject(env, current, false);
   return current;
@@ -100,13 +117,14 @@ async function persistProject(env: Env, project: Project, updateKeyMap: boolean)
     await env.NOTIFY_KV.put(`project_key:${project.apiKeyHash}`, project.id);
   }
   await env.DB.prepare(
-    `INSERT INTO projects (id, name, api_key, api_key_hash, channels, enabled, deleted, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO projects (id, name, api_key, api_key_hash, channels, template, enabled, deleted, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name,
        api_key = excluded.api_key,
        api_key_hash = excluded.api_key_hash,
        channels = excluded.channels,
+       template = excluded.template,
        enabled = excluded.enabled,
        deleted = excluded.deleted,
        updated_at = excluded.updated_at`,
@@ -117,6 +135,7 @@ async function persistProject(env: Env, project: Project, updateKeyMap: boolean)
       project.apiKey,
       project.apiKeyHash,
       JSON.stringify(project.channels),
+      JSON.stringify(project.template),
       project.enabled ? 1 : 0,
       project.deleted ? 1 : 0,
       project.createdAt,
@@ -131,6 +150,7 @@ export function publicProject(project: Project, revealKey = false) {
     name: project.name,
     apiKey: revealKey ? project.apiKey : maskKey(project.apiKey),
     channels: project.channels,
+    template: project.template,
     enabled: project.enabled,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
@@ -144,10 +164,21 @@ export function maskKey(key: string): string {
 
 function rowToProject(row: Record<string, unknown>): Project {
   let channels: Channel[] = ["email", "telegram"];
+  let template: Project["template"] = {};
   try {
     channels = uniqueChannels(JSON.parse(String(row.channels || "[]")));
   } catch {
     /* keep default */
+  }
+  try {
+    const raw: unknown = JSON.parse(String(row.template || "{}"));
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [channel, source] of Object.entries(raw)) {
+        if (isChannel(channel) && typeof source === "string") template[channel] = source;
+      }
+    }
+  } catch {
+    template = {};
   }
   return {
     id: String(row.id),
@@ -155,6 +186,7 @@ function rowToProject(row: Record<string, unknown>): Project {
     apiKey: String(row.api_key),
     apiKeyHash: String(row.api_key_hash),
     channels: channels.length ? channels : ["email", "telegram"],
+    template,
     enabled: Number(row.enabled) === 1,
     deleted: Number(row.deleted) === 1,
     createdAt: String(row.created_at),

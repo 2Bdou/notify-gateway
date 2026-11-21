@@ -2,6 +2,7 @@ import { CHANNELS, sendChannel } from "./channels/registry";
 import { getProjectByApiKey } from "./projects";
 import { clientIp, consumeRateLimit, rateLimits } from "./rate-limit";
 import { loadChannelConfig } from "./settings";
+import { applyChannelTemplate } from "./template/registry";
 import { insertTask, updateTaskOutcome } from "./tasks";
 import type { Channel, ChannelResult, Env, NotifyPayload } from "./types";
 import { deriveSendStatus, intersectChannels, validateNotifyPayload } from "./validate";
@@ -61,7 +62,7 @@ export async function handleNotify(env: Env, request: Request): Promise<Response
         channels[ch] = { status: "skipped" };
         return;
       }
-      const result = await sendChannel(ch, config, payload);
+      const result = await sendChannel(ch, config, applyChannelTemplate(ch, payload, project.template));
       channels[ch] = result;
       if (result.status === "failed" && result.error) errors.push(`${ch}: ${result.error}`);
     }),

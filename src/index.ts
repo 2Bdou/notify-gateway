@@ -10,6 +10,7 @@ import {
   regenerateKey,
   softDeleteProject,
   updateProject,
+  updateProjectTemplate,
 } from "./projects";
 import { ensureSchema } from "./schema";
 import {
@@ -30,6 +31,7 @@ import type { Channel, Env, SendStatus } from "./types";
 import { assertProjectId, assertTaskId, parseIsoDate } from "./validate";
 import { CHANNEL_LABELS, CHANNELS, isChannel, sendChannel, validateChannelConfig } from "./channels/registry";
 import { buildNotifyUrl } from "./notify-url";
+import { validateTemplate } from "./template/engine";
 import {
   applySettingsPatch,
   emptyStored,
@@ -334,6 +336,25 @@ app.post("/api/projects/:id/regenerate", async (c) => {
   if (!project) return fail(c, "not found", 404);
   if (wantsHtml(c)) return c.redirect(`/projects/${project.id}?key=${encodeURIComponent(project.apiKey)}`);
   return c.json({ success: true, item: publicProject(project, true), notifyUrl: await notifyUrlFrom(c) });
+});
+
+app.post("/api/projects/:id/template", async (c) => {
+  const id = c.req.param("id");
+  if (!assertProjectId(id)) return fail(c, "invalid id", 400);
+  const body = await readBody(c);
+  const channel = str(body.template_channel);
+  if (!isChannel(channel)) return fail(c, "invalid channel", 400);
+  const custom = str(body.template_name) === "custom";
+  const source = custom ? str(body.template_source) : null;
+  if (source !== null) {
+    if (source.length > 50_000) return fail(c, "template is too large", 400);
+    const validation = validateTemplate(source);
+    if (!validation.ok) return fail(c, validation.errors.join("; "), 400);
+  }
+  const project = await updateProjectTemplate(c.env, id, channel, source);
+  if (!project) return fail(c, "not found", 404);
+  if (wantsHtml(c)) return c.redirect(`/projects/${project.id}`);
+  return c.json({ success: true, item: publicProject(project) });
 });
 
 app.get("/api/tasks", async (c) => {

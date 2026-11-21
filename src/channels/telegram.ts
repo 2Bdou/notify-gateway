@@ -34,7 +34,7 @@ export async function sendTelegram(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: telegram.chatId,
-        text: telegramText(payload),
+        text: payload.rendered?.format === "text" ? payload.rendered.content : telegramText(payload),
         disable_web_page_preview: true,
       }),
       signal: AbortSignal.timeout(8000),

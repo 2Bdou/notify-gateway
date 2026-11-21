@@ -39,6 +39,12 @@ export interface NotifyData {
   details: AccountDetail[];
 }
 
+export interface RenderedPayload {
+  name: string;
+  format: "text" | "html" | "json";
+  content: string;
+}
+
 export interface NotifyPayload {
   source: string;
   title: string;
@@ -46,6 +52,7 @@ export interface NotifyPayload {
   level: Level;
   channel: Channel[];
   data: NotifyData;
+  rendered?: RenderedPayload;
 }
 
 export interface Project {
@@ -54,6 +61,7 @@ export interface Project {
   apiKey: string;
   apiKeyHash: string;
   channels: Channel[];
+  template: Partial<Record<Channel, string>>;
   enabled: boolean;
   deleted: boolean;
   createdAt: string;

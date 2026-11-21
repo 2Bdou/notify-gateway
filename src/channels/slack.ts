@@ -63,10 +63,12 @@ export async function sendSlack(config: SlackConfig, ready: boolean, payload: No
   if (!ready) return mockResult();
   const botMode = Boolean(config.botToken);
   const url = botMode ? "https://slack.com/api/chat.postMessage" : config.webhookUrl || "";
-  const body: Record<string, unknown> = buildSlackMessage(payload);
-  if (botMode) body.channel = config.channel;
-  if (config.threadTs) body.thread_ts = config.threadTs;
   try {
+    const body: Record<string, unknown> =
+      payload.rendered?.format === "json" ? jsonRecord(payload.rendered.content) : buildSlackMessage(payload);
+    if (!Object.keys(body).length) throw new Error("Slack 模板必须生成非空 JSON 对象");
+    if (botMode) body.channel = config.channel;
+    if (config.threadTs) body.thread_ts = config.threadTs;
     const response = await requestWithRetry(
       url,
       {

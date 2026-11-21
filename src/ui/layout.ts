@@ -477,6 +477,10 @@ button.small, .btn.small { padding: 5px 8px; font-size: 12px; }
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 4px 0 10px; }
 .hint.after { margin: 8px 0 0; }
+.template-editor-card { margin-top: 12px; }
+.cm-editor { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); min-height: 260px; }
+.cm-editor.cm-focused { outline: 2px solid var(--ink); outline-offset: 1px; }
+.cm-scroller { font-family: "JetBrains Mono", monospace; font-size: 12px; line-height: 1.6; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 14px; }
 .page-head .back { margin: 0 0 6px; font-size: 12px; }
 .page-head .back a { color: var(--muted); }

@@ -20,6 +20,7 @@
 - Slack 支持 Webhook / Bot Token、blocks、附件和线程回复；Discord 支持 embed、链接按钮和 429 自动退避
 - 通用 Webhook 支持自定义 Header / Body、HMAC-SHA256 签名和 SSRF 防护；群机器人支持卡片与 @ 所有人
 - Matrix 支持普通房间消息与历史读取；Megolm 加密房间需要设备密钥会话，当前版本会明确拒绝而不是降级为明文
+- 项目级模板支持按通道覆盖内置模板，详情页提供 CodeMirror 6 编辑器；无 eval 的 Handlebars 语法安全子集支持变量、条件、循环与 6 个白名单 Helper
 - 本地未配齐通道时走 mock，接口和后台仍可完整演示
 
 ## 本地运行

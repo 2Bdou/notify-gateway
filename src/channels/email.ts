@@ -30,8 +30,8 @@ export async function sendEmail(smtp: SmtpConfig, ready: boolean, payload: Notif
     from: smtp.from || smtp.user,
     to: smtp.to || smtp.user,
     subject: emailSubject(payload),
-    text: emailText(payload),
-    html: emailHtml(payload),
+    text: payload.rendered?.format === "text" ? payload.rendered.content : emailText(payload),
+    html: payload.rendered?.format === "html" ? payload.rendered.content : emailHtml(payload),
   };
 
   return withRetry(

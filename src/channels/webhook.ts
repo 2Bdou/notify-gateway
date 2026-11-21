@@ -73,9 +73,13 @@ export async function buildWebhookRequest(
   config: WebhookConfig,
   payload: NotifyPayload,
 ): Promise<{ url: string; init: RequestInit }> {
-  const body = renderWebhookBody(config.bodyTemplate, payload);
+  const body = payload.rendered?.content || renderWebhookBody(config.bodyTemplate, payload);
   const headers: Record<string, string> = {
-    "Content-Type": "application/json; charset=utf-8",
+    "Content-Type": payload.rendered
+      ? payload.rendered.format === "json"
+        ? "application/json; charset=utf-8"
+        : "text/plain; charset=utf-8"
+      : "application/json; charset=utf-8",
     ...parseWebhookHeaders(config.headers).headers,
   };
   if (config.hmacSecret) {

@@ -7,6 +7,7 @@ import type { PublicIntegration, PublicSettings } from "../settings";
 import type { Channel, Project, TaskRecord } from "../types";
 import { attr, esc } from "./escape";
 import { layout } from "./layout";
+import { templateEditor } from "./template-editor";
 
 export function loginPage(opts?: { error?: string; next?: string }): string {
   return layout({
@@ -209,7 +210,8 @@ export function projectDetailPage(
             </form>
           </div>
         </div>
-      </div>`,
+      </div>
+      ${templateEditor(project)}`,
   });
 }
 
