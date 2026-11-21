@@ -3,6 +3,7 @@ import type { ExtendedChannel } from "../channels/names";
 import { CHANNEL_SETTING_FIELDS } from "../channels/settings-schema";
 import type { SettingField } from "../channels/settings-schema";
 import { maskKey } from "../projects";
+import type { DeadLetterRecord, DeliveryAttemptRecord } from "../scheduler/retry";
 import type { PublicIntegration, PublicSettings } from "../settings";
 import type { Channel, Project, TaskRecord } from "../types";
 import { attr, esc } from "./escape";
@@ -264,7 +265,12 @@ export function tasksPage(
   });
 }
 
-export function taskDetailPage(email: string, task: TaskRecord, projectName: string): string {
+export function taskDetailPage(
+  email: string,
+  task: TaskRecord,
+  projectName: string,
+  timeline: { attempts: DeliveryAttemptRecord[]; deadLetters: DeadLetterRecord[] } = { attempts: [], deadLetters: [] },
+): string {
   const details = (task.data?.details || [])
     .map(
       (d) => `<tr>
@@ -273,6 +279,18 @@ export function taskDetailPage(email: string, task: TaskRecord, projectName: str
         <td><span class="badge ${d.status}">${esc(d.status)}</span></td>
         <td>${esc(d.error || d.message || "")}</td>
       </tr>`,
+    )
+    .join("");
+  const attemptRows = timeline.attempts
+    .map(
+      (attempt) =>
+        `<tr><td>${esc(fmtTime(attempt.createdAt))}</td><td>${esc(attempt.channel)}</td><td>${attempt.attempt}</td><td><span class="badge ${attempt.status}">${esc(attempt.status)}</span></td><td>${attempt.latencyMs}ms</td><td>${esc(attempt.nextRunAt ? fmtTime(attempt.nextRunAt) : "—")}</td><td>${esc(attempt.error || "")}</td></tr>`,
+    )
+    .join("");
+  const deadRows = timeline.deadLetters
+    .map(
+      (dead) =>
+        `<tr><td>${esc(fmtTime(dead.createdAt))}</td><td>${esc(dead.channel)}</td><td>${dead.attempt}</td><td>${esc(dead.reason)}</td></tr>`,
     )
     .join("");
 
@@ -292,6 +310,9 @@ export function taskDetailPage(email: string, task: TaskRecord, projectName: str
           <span>发送 <b>${esc(task.sendStatus)}</b></span>
           <span>邮件 <b>${esc(task.emailStatus || "无")}</b></span>
           <span>Telegram <b>${esc(task.telegramStatus || "无")}</b></span>
+          <form method="post" action="/api/tasks/${task.id}/resend">
+            <button class="ghost" type="submit">手动重发</button>
+          </form>
           <form method="post" action="/api/tasks/${task.id}" onsubmit="return confirm('确定删除这条任务？删除后不可恢复。')">
             <button class="danger" type="submit">删除任务</button>
           </form>
@@ -309,6 +330,14 @@ export function taskDetailPage(email: string, task: TaskRecord, projectName: str
             ? `<table><thead><tr><th>账号</th><th>ID</th><th>状态</th><th>说明</th></tr></thead><tbody>${details}</tbody></table>`
             : `<div class="empty">这次上报没有账号明细。</div>`
         }
+      </div>
+      <div class="card mb">
+        <strong>重试时间线</strong>
+        ${attemptRows ? `<table><thead><tr><th>时间</th><th>通道</th><th>尝试</th><th>状态</th><th>耗时</th><th>下次执行</th><th>错误</th></tr></thead><tbody>${attemptRows}</tbody></table>` : `<div class="empty">还没有投递尝试记录。</div>`}
+      </div>
+      <div class="card">
+        <strong>死信原因</strong>
+        ${deadRows ? `<table><thead><tr><th>时间</th><th>通道</th><th>尝试</th><th>原因</th></tr></thead><tbody>${deadRows}</tbody></table>` : `<div class="empty">该任务没有死信记录。</div>`}
       </div>`,
   });
 }

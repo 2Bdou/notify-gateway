@@ -1,14 +1,20 @@
 import type { Channel } from "./channels/names";
 
 export type { Channel };
-export type Level = "success" | "partial" | "failed";
+export type Level = "success" | "partial" | "failed" | "summary";
 export type ChannelStatus = "pending" | "sent" | "failed" | "skipped";
 export type SendStatus = "pending" | "sent" | "partial" | "failed";
 export type AccountStatus = "success" | "failed" | "partial";
 
+export interface ScheduledQueueMessage {
+  scheduleId: string;
+  taskId: number;
+}
+
 export interface Env {
   NOTIFY_KV: KVNamespace;
   DB: D1Database;
+  NOTIFY_QUEUE?: Queue<ScheduledQueueMessage>;
   JWT_SECRET?: string;
   KEY_HMAC_SECRET?: string;
   SMTP_HOST?: string;

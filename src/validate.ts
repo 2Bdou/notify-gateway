@@ -5,7 +5,7 @@ export const CONTENT_MAX = 5000;
 export const TITLE_MAX = 200;
 export const SOURCE_MAX = 80;
 
-const LEVELS: Level[] = ["success", "partial", "failed"];
+const LEVELS: Level[] = ["success", "partial", "failed", "summary"];
 const ACCOUNT_STATUSES = ["success", "failed", "partial"] as const;
 
 export const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -85,7 +85,7 @@ export function validateNotifyPayload(
 
   const level = (asString(raw.level) || "success") as Level;
   if (!LEVELS.includes(level)) {
-    errors.push({ field: "level", message: "level must be success, partial, or failed" });
+    errors.push({ field: "level", message: "level must be success, partial, failed, or summary" });
   }
 
   let channel: Channel[] = ["email", "telegram"];

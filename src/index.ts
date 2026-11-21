@@ -12,6 +12,9 @@ import {
   updateProject,
   updateProjectTemplate,
 } from "./projects";
+import { processDueBatches } from "./scheduler/batch";
+import { handleScheduledQueue, processDueSchedules, resendTask } from "./scheduler/delayed";
+import { deadLettersForTask, deliveryAttemptsForTask } from "./scheduler/retry";
 import { ensureSchema } from "./schema";
 import {
   TASK_DELETE_MAX,
@@ -217,9 +220,13 @@ app.get("/tasks/:id", async (c) => {
   if (!assertTaskId(id)) return c.html(notFoundPage((await readSession(c))?.email), 404);
   const task = await getTask(c.env, Number(id));
   if (!task) return c.html(notFoundPage((await readSession(c))?.email), 404);
-  const project = await getProject(c.env, task.projectId, true);
+  const [project, attempts, deadLetters] = await Promise.all([
+    getProject(c.env, task.projectId, true),
+    deliveryAttemptsForTask(c.env, task.id),
+    deadLettersForTask(c.env, task.id),
+  ]);
   const session = (await readSession(c))!;
-  return c.html(taskDetailPage(session.email, task, project?.name || task.projectId));
+  return c.html(taskDetailPage(session.email, task, project?.name || task.projectId, { attempts, deadLetters }));
 });
 
 async function saveSettingsHandler(c: Context<App>) {
@@ -409,7 +416,21 @@ app.get("/api/tasks/:id", async (c) => {
   if (!assertTaskId(id)) return fail(c, "invalid id", 400);
   const task = await getTask(c.env, Number(id));
   if (!task) return fail(c, "not found", 404);
-  return c.json({ success: true, item: task });
+  const [attempts, deadLetters] = await Promise.all([
+    deliveryAttemptsForTask(c.env, task.id),
+    deadLettersForTask(c.env, task.id),
+  ]);
+  return c.json({ success: true, item: task, attempts, deadLetters });
+});
+
+app.post("/api/tasks/:id/resend", async (c) => {
+  const id = c.req.param("id");
+  if (!assertTaskId(id)) return fail(c, "invalid id", 400);
+  const task = await getTask(c.env, Number(id));
+  if (!task) return fail(c, "not found", 404);
+  const scheduleId = await resendTask(c.env, task.id);
+  if (wantsHtml(c)) return c.redirect(`/tasks/${task.id}`);
+  return c.json({ success: true, scheduleId }, 202);
 });
 
 app.post("/api/tasks/:id", deleteTaskHandler);
@@ -421,7 +442,17 @@ app.notFound(async (c) => {
   return c.html(notFoundPage(session?.email), 404);
 });
 
-export default app;
+export { app };
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    return app.fetch(request, env, ctx);
+  },
+  queue: handleScheduledQueue,
+  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(Promise.all([processDueSchedules(env), processDueBatches(env)]).then(() => undefined));
+  },
+};
 
 async function requireAdmin(c: Context<App>, next: () => Promise<void>) {
   const session = await readSession(c);

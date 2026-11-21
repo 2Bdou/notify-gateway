@@ -4,6 +4,7 @@ const LEVEL_LABEL: Record<Level, string> = {
   success: "成功",
   partial: "部分失败",
   failed: "失败",
+  summary: "汇总",
 };
 
 export function emailSubject(payload: NotifyPayload): string {
@@ -31,7 +32,7 @@ export function emailText(payload: NotifyPayload): string {
 }
 
 export function emailHtml(payload: NotifyPayload): string {
-  const tone = payload.level === "success" ? "#3ecf8e" : payload.level === "partial" ? "#f5a524" : "#f31260";
+  const tone = payload.level === "failed" ? "#f31260" : payload.level === "partial" ? "#f5a524" : "#3ecf8e";
   const rows = payload.data.details
     .map((d) => {
       const extra = escapeHtml(d.error || d.message || "");
@@ -88,7 +89,7 @@ export function emailHtml(payload: NotifyPayload): string {
 }
 
 export function telegramText(payload: NotifyPayload): string {
-  const icon = payload.level === "success" ? "✅" : payload.level === "partial" ? "⚠️" : "❌";
+  const icon = payload.level === "failed" ? "❌" : payload.level === "partial" ? "⚠️" : "✅";
   const lines = [
     `${icon} [${payload.level}] ${payload.title}`,
     `来源: ${payload.source}`,
