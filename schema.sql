@@ -94,3 +94,19 @@ CREATE INDEX IF NOT EXISTS idx_dead_letters_task ON dead_letters(task_id);
 CREATE INDEX IF NOT EXISTS idx_dead_letters_project ON dead_letters(project_id);
 CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_due ON scheduled_tasks(status, run_at);
 CREATE INDEX IF NOT EXISTS idx_notification_batches_due ON notification_batches(status, run_at);
+
+CREATE TABLE IF NOT EXISTS webhook_endpoints (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  name TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  header_map TEXT NOT NULL DEFAULT '{}',
+  body_map TEXT NOT NULL DEFAULT '{}',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_project ON webhook_endpoints(project_id);
+CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_provider ON webhook_endpoints(provider, enabled);

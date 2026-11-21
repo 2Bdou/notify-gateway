@@ -28,6 +28,9 @@ export interface Env {
   APP_NAME?: string;
   RATE_LIMIT_IP?: string;
   RATE_LIMIT_PROJECT?: string;
+  RATE_LIMIT_WEBHOOK_IP?: string;
+  RATE_LIMIT_WEBHOOK_PROJECT?: string;
+  RATE_LIMIT_WEBHOOK_PROVIDER?: string;
 }
 
 export interface AccountDetail {

@@ -35,6 +35,17 @@ import { assertProjectId, assertTaskId, parseIsoDate } from "./validate";
 import { CHANNEL_LABELS, CHANNELS, isChannel, sendChannel, validateChannelConfig } from "./channels/registry";
 import { buildNotifyUrl } from "./notify-url";
 import { validateTemplate } from "./template/engine";
+import { handleInboundWebhook, testWebhookEndpoint } from "./webhooks/router";
+import {
+  createWebhookEndpoint,
+  deleteWebhookEndpoint,
+  getWebhookEndpoint,
+  listWebhookEndpoints,
+  publicWebhookEndpoint,
+  updateWebhookEndpoint,
+} from "./webhooks/store";
+import { isWebhookProvider } from "./webhooks/types";
+import { webhooksPage } from "./ui/webhooks";
 import {
   applySettingsPatch,
   emptyStored,
@@ -101,6 +112,11 @@ app.post("/api/notify", async (c) => {
   return handleNotify(c.env, c.req.raw);
 });
 
+app.post("/webhook/:provider", async (c) => handleInboundWebhook(c.env, c.req.raw, c.req.param("provider")));
+app.post("/webhook/:provider/:endpointId", async (c) =>
+  handleInboundWebhook(c.env, c.req.raw, c.req.param("provider"), c.req.param("endpointId")),
+);
+
 app.get("/", async (c) => {
   const n = await adminCount(c.env);
   if (n === 0) return c.redirect("/setup");
@@ -153,6 +169,10 @@ app.use("/projects/*", requireAdmin);
 app.use("/tasks", requireAdmin);
 app.use("/tasks/*", requireAdmin);
 app.use("/settings", requireAdmin);
+app.use("/webhooks", requireAdmin);
+app.use("/webhooks/*", requireAdmin);
+app.use("/api/webhooks", requireAdmin);
+app.use("/api/webhooks/*", requireAdmin);
 app.use("/api/projects", requireAdmin);
 app.use("/api/projects/*", requireAdmin);
 app.use("/api/tasks", requireAdmin);
@@ -174,6 +194,13 @@ app.get("/projects", async (c) => {
   const session = (await readSession(c))!;
   const projects = await listProjects(c.env);
   return c.html(projectsPage(session.email, projects, c.req.query("flash")));
+});
+
+app.get("/webhooks", async (c) => {
+  const session = (await readSession(c))!;
+  const [endpoints, projects] = await Promise.all([listWebhookEndpoints(c.env), listProjects(c.env)]);
+  const flash = settingsFlash(c.req.query("ok"), c.req.query("err"));
+  return c.html(webhooksPage(session.email, endpoints.map(publicWebhookEndpoint), projects, flash));
 });
 
 app.get("/projects/:id", async (c) => {
@@ -309,6 +336,60 @@ app.post("/api/settings/test/:channel", (c) => {
   const channel = c.req.param("channel");
   if (!isChannel(channel)) return c.json({ success: false, error: "unknown channel" }, 404);
   return testChannelHandler(c, channel);
+});
+
+app.get("/api/webhooks", async (c) => {
+  const items = await listWebhookEndpoints(c.env);
+  return c.json({ success: true, items: items.map(publicWebhookEndpoint) });
+});
+
+app.post("/api/webhooks", async (c) => {
+  const body = await readBody(c);
+  const name = str(body.name);
+  const projectId = str(body.project_id);
+  const provider = str(body.provider);
+  if (!name || !assertProjectId(projectId) || !isWebhookProvider(provider))
+    return fail(c, "name, project and provider are required", 400);
+  const project = await getProject(c.env, projectId);
+  if (!project) return fail(c, "project not found", 404);
+  let maps: WebhookMaps;
+  try {
+    maps = webhookMaps(body);
+  } catch (error) {
+    return fail(c, error instanceof Error ? error.message : String(error), 400);
+  }
+  const endpoint = await createWebhookEndpoint(c.env, {
+    projectId,
+    provider,
+    name,
+    secret: str(body.secret) || undefined,
+    enabled: body.enabled === undefined ? true : truthy(body.enabled),
+    ...maps,
+  });
+  if (wantsHtml(c)) {
+    const [endpoints, projects] = await Promise.all([listWebhookEndpoints(c.env), listProjects(c.env)]);
+    return c.html(
+      webhooksPage((await readSession(c))!.email, endpoints.map(publicWebhookEndpoint), projects, {
+        kind: "ok",
+        text: `Webhook 已创建。完整密钥只显示这一次：${endpoint.secret}`,
+      }),
+      201,
+    );
+  }
+  return c.json({ success: true, item: publicWebhookEndpoint(endpoint), secret: endpoint.secret }, 201);
+});
+
+app.put("/api/webhooks/:id", updateWebhookHandler);
+app.post("/api/webhooks/:id", async (c) => {
+  const body = await readBody(c);
+  if (str(body._method).toUpperCase() === "DELETE") return deleteWebhookHandler(c);
+  return updateWebhookHandler(c);
+});
+app.delete("/api/webhooks/:id", deleteWebhookHandler);
+app.post("/api/webhooks/:id/test", async (c) => {
+  const endpoint = await getWebhookEndpointById(c);
+  if (!endpoint) return fail(c, "not found", 404);
+  return testWebhookEndpoint(c.env, endpoint);
 });
 
 app.get("/api/projects", async (c) => {
@@ -461,6 +542,80 @@ async function requireAdmin(c: Context<App>, next: () => Promise<void>) {
     return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
   }
   await next();
+}
+
+interface WebhookMaps {
+  headerMap?: Record<string, string>;
+  bodyMap?: Record<string, string>;
+}
+
+async function getWebhookEndpointById(c: Context<App>) {
+  const id = c.req.param("id");
+  return assertProjectId(id) ? getWebhookEndpoint(c.env, id) : null;
+}
+
+async function updateWebhookHandler(c: Context<App>) {
+  const current = await getWebhookEndpointById(c);
+  if (!current) return fail(c, "not found", 404);
+  const body = await readBody(c);
+  let maps: WebhookMaps;
+  try {
+    maps = webhookMaps(body);
+  } catch (error) {
+    return fail(c, error instanceof Error ? error.message : String(error), 400);
+  }
+  const patch: {
+    name?: string;
+    secret?: string;
+    enabled?: boolean;
+    headerMap?: Record<string, string>;
+    bodyMap?: Record<string, string>;
+  } = { ...maps };
+  if (body.name !== undefined) patch.name = str(body.name);
+  if (truthy(body.clear_secret)) patch.secret = "";
+  else if (str(body.secret)) patch.secret = str(body.secret);
+  if (body.enabled !== undefined || wantsHtml(c)) patch.enabled = truthy(body.enabled);
+  const endpoint = await updateWebhookEndpoint(c.env, current.id, patch);
+  if (!endpoint) return fail(c, "not found", 404);
+  if (wantsHtml(c)) return c.redirect("/webhooks");
+  return c.json({ success: true, item: publicWebhookEndpoint(endpoint) });
+}
+
+async function deleteWebhookHandler(c: Context<App>) {
+  const current = await getWebhookEndpointById(c);
+  if (!current) return fail(c, "not found", 404);
+  await deleteWebhookEndpoint(c.env, current.id);
+  if (wantsHtml(c)) return c.redirect("/webhooks");
+  return c.json({ success: true });
+}
+
+function webhookMaps(body: Record<string, unknown>): WebhookMaps {
+  return {
+    headerMap: parseWebhookMap(body.header_map, "Header", false),
+    bodyMap: parseWebhookMap(body.body_map, "Body", true),
+  };
+}
+
+function parseWebhookMap(value: unknown, label: string, jsonPath: boolean): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  const text = str(value).trim();
+  if (!text) return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`${label} 映射必须是有效 JSON`);
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${label} 映射必须是 JSON 对象`);
+  const allowed = new Set(["source", "title", "content", "level"]);
+  const output: Record<string, string> = {};
+  for (const [field, item] of Object.entries(raw)) {
+    if (!allowed.has(field) || typeof item !== "string") throw new Error(`${label} 映射字段或值无效: ${field}`);
+    if (jsonPath && !item.startsWith("$.")) throw new Error(`${label} 路径必须以 $. 开头: ${field}`);
+    if (!jsonPath && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(item)) throw new Error(`${label} Header 名无效: ${item}`);
+    output[field] = item;
+  }
+  return output;
 }
 
 async function updateProjectHandler(c: Context<App>) {

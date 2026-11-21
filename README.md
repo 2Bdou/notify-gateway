@@ -22,6 +22,8 @@
 - Matrix 支持普通房间消息与历史读取；Megolm 加密房间需要设备密钥会话，当前版本会明确拒绝而不是降级为明文
 - 项目级模板支持按通道覆盖内置模板，详情页提供 CodeMirror 6 编辑器；无 eval 的 Handlebars 语法安全子集支持变量、条件、循环与 6 个白名单 Helper
 - 调度框架提供指数退避 + 抖动、投递时间线、死信和手动重发；`runAt` 显式延迟发送，`batch=true` 合并同项目同分钟消息，Cron 每分钟恢复到期任务
+- 统一 `/webhook/:provider` 入站支持 GitHub、GitLab、Gitea、Drone、ArgoCD 和自定义事件，提供原始 Body 签名验证、Header/JSONPath 映射及 IP/项目/Provider 独立限流
+- 后台 `/webhooks` 支持端点新建、编辑、启停、测试和删除，签名密钥只完整显示一次
 - 本地未配齐通道时走 mock，接口和后台仍可完整演示
 
 ## 本地运行
