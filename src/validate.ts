@@ -1,11 +1,11 @@
+import { CHANNELS, isChannel } from "./channels/names";
 import type { Channel, Level, NotifyPayload, SendStatus, ChannelStatus } from "./types";
 
 export const CONTENT_MAX = 5000;
 export const TITLE_MAX = 200;
 export const SOURCE_MAX = 80;
 
-const CHANNELS: Channel[] = ["email", "telegram"];
-const LEVELS: Level[] = ["success", "partial", "failed"];
+const LEVELS: Level[] = ["success", "partial", "failed", "summary"];
 const ACCOUNT_STATUSES = ["success", "failed", "partial"] as const;
 
 export const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -37,7 +37,7 @@ export function uniqueChannels(channels: Channel[]): Channel[] {
   const seen = new Set<Channel>();
   const out: Channel[] = [];
   for (const c of channels) {
-    if (CHANNELS.includes(c) && !seen.has(c)) {
+    if (isChannel(c) && !seen.has(c)) {
       seen.add(c);
       out.push(c);
     }
@@ -45,13 +45,8 @@ export function uniqueChannels(channels: Channel[]): Channel[] {
   return out;
 }
 
-export function deriveSendStatus(results: {
-  email?: ChannelStatus | null;
-  telegram?: ChannelStatus | null;
-}): SendStatus {
-  const statuses = [results.email, results.telegram].filter(
-    (s): s is ChannelStatus => Boolean(s) && s !== "skipped",
-  );
+export function deriveSendStatus(results: Record<string, ChannelStatus | null | undefined>): SendStatus {
+  const statuses = Object.values(results).filter((s): s is ChannelStatus => Boolean(s) && s !== "skipped");
   if (statuses.length === 0) return "pending";
   if (statuses.every((s) => s === "pending")) return "pending";
   const sent = statuses.filter((s) => s === "sent").length;
@@ -67,7 +62,9 @@ export interface ValidationError {
   message: string;
 }
 
-export function validateNotifyPayload(input: unknown): { ok: true; value: NotifyPayload } | { ok: false; errors: ValidationError[] } {
+export function validateNotifyPayload(
+  input: unknown,
+): { ok: true; value: NotifyPayload } | { ok: false; errors: ValidationError[] } {
   const errors: ValidationError[] = [];
   if (!input || typeof input !== "object") {
     return { ok: false, errors: [{ field: "body", message: "JSON object required" }] };
@@ -88,7 +85,7 @@ export function validateNotifyPayload(input: unknown): { ok: true; value: Notify
 
   const level = (asString(raw.level) || "success") as Level;
   if (!LEVELS.includes(level)) {
-    errors.push({ field: "level", message: "level must be success, partial, or failed" });
+    errors.push({ field: "level", message: "level must be success, partial, failed, or summary" });
   }
 
   let channel: Channel[] = ["email", "telegram"];
@@ -96,9 +93,9 @@ export function validateNotifyPayload(input: unknown): { ok: true; value: Notify
     if (!Array.isArray(raw.channel)) {
       errors.push({ field: "channel", message: "channel must be an array" });
     } else {
-      const invalid = raw.channel.filter((c) => !CHANNELS.includes(c as Channel));
+      const invalid = raw.channel.filter((c) => !isChannel(c));
       if (invalid.length) {
-        errors.push({ field: "channel", message: "channel items must be email or telegram" });
+        errors.push({ field: "channel", message: `channel items must be one of: ${CHANNELS.join(", ")}` });
       } else {
         channel = uniqueChannels(raw.channel as Channel[]);
       }

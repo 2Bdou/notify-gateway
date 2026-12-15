@@ -1,0 +1,27 @@
+# Quick start
+
+## Run locally
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars
+npm run dev
+```
+
+Open `/setup` to create the first administrator. Only `JWT_SECRET` and `KEY_HMAC_SECRET` are required as Cloudflare Secrets; never commit them.
+
+## Create the first project
+
+1. Confirm the active team under **Teams**.
+2. Create a project and select channels and API key scopes.
+3. Copy `NOTIFY_URL` and `NOTIFY_TOKEN` from the project page.
+4. Call `/api/notify`. Unconfigured channels return `mock_*` IDs without external requests.
+
+```bash
+curl -X POST "$NOTIFY_URL" \
+  -H "Authorization: Bearer $NOTIFY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"demo","title":"Backup completed","content":"One account succeeded","level":"success","channel":["email"],"data":{"total":1,"success":1,"failed":0,"details":[]}}'
+```
+
+The default response is synchronous HTTP 200. Explicit `runAt` returns 202 with `scheduleId`; `batch=true` returns 202 with `batchKey`.

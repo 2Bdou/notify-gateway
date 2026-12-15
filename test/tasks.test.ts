@@ -113,7 +113,7 @@ describe("task pages", () => {
       proj_abcd1234: "demo",
     });
     expect(html).not.toContain("删除所选");
-    expect(html).not.toContain("id=\"task-bulk\"");
+    expect(html).not.toContain('id="task-bulk"');
     expect(html).not.toContain("del-task-");
   });
 

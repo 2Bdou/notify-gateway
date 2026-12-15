@@ -7,6 +7,9 @@ compatibility_flags = ["nodejs_compat"]
 APP_NAME = "notify-gateway"
 RATE_LIMIT_IP = "60"
 RATE_LIMIT_PROJECT = "120"
+RATE_LIMIT_WEBHOOK_IP = "120"
+RATE_LIMIT_WEBHOOK_PROJECT = "240"
+RATE_LIMIT_WEBHOOK_PROVIDER = "300"
 
 [[kv_namespaces]]
 binding = "NOTIFY_KV"
@@ -17,3 +20,15 @@ binding = "DB"
 database_name = "notify-tasks"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+[triggers]
+crons = ["* * * * *"]
+
+[env.dev]
+name = "notify-gateway-dev"
+
+[env.staging]
+name = "notify-gateway-staging"
+
+[env.prod]
+name = "notify-gateway-prod"

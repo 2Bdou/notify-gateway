@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: notify-gateway
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - environment: dev
+            namespace: notify-dev
+            imageTag: dev
+          - environment: staging
+            namespace: notify-staging
+            imageTag: staging
+          - environment: prod
+            namespace: notify-prod
+            imageTag: prod
+  template:
+    metadata:
+      name: notify-gateway-{{environment}}
+      labels:
+        app.kubernetes.io/environment: "{{environment}}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/2Bdou/notify-gateway.git
+        targetRevision: main
+        path: helm/notify-gateway
+        helm:
+          valueFiles:
+            - values.yaml
+          valuesObject:
+            image:
+              tag: "{{imageTag}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{namespace}}"
+      revisionHistoryLimit: 5
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ApplyOutOfSyncOnly=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 1m

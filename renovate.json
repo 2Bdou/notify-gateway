@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "dependencyDashboard": true,
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Automerge patch updates after CI",
+      "matchUpdateTypes": ["patch"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Group non-breaking JavaScript updates",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "javascript minor updates"
+    },
+    {
+      "description": "Keep Cloudflare tooling together",
+      "matchPackageNames": ["wrangler", "miniflare", "@cloudflare/vitest-pool-workers", "@cloudflare/workers-types"],
+      "groupName": "cloudflare workers"
+    },
+    {
+      "description": "Review major updates manually",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "dependencyDashboardApproval": true
+    }
+  ]
+}

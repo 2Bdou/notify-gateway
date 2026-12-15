@@ -1,0 +1,12 @@
+{
+  "nav.dashboard": "Dashboard",
+  "nav.projects": "Projects",
+  "nav.tasks": "Tasks",
+  "nav.webhooks": "Webhooks",
+  "nav.teams": "Teams",
+  "nav.monitoring": "Monitoring",
+  "nav.settings": "Settings",
+  "nav.logout": "Log out",
+  "locale.zh": "中文",
+  "locale.en": "English"
+}

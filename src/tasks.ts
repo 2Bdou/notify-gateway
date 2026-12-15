@@ -1,3 +1,4 @@
+import { DEFAULT_TEAM_ID } from "./auth/team";
 import type { Env, NotifyData, NotifyPayload, SendStatus, TaskRecord } from "./types";
 import { deriveSendStatus, escapeCsv } from "./validate";
 
@@ -10,13 +11,14 @@ export async function insertTask(
   const sendStatus = extra.sendStatus || "pending";
   const result = await env.DB.prepare(
     `INSERT INTO tasks (
-      project_id, source, title, content, level, data,
+      project_id, team_id, source, title, content, level, data,
       email_status, telegram_status, email_message_id, telegram_message_id,
       send_status, error
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       projectId,
+      env.TEAM_ID || DEFAULT_TEAM_ID,
       payload.source,
       payload.title,
       payload.content,
@@ -33,19 +35,13 @@ export async function insertTask(
   return Number(result.meta.last_row_id);
 }
 
-export async function updateTaskOutcome(
-  env: Env,
-  id: number,
-  extra: Partial<TaskRecord>,
-): Promise<void> {
-  const sendStatus =
-    extra.sendStatus ||
-    deriveSendStatus({ email: extra.emailStatus, telegram: extra.telegramStatus });
+export async function updateTaskOutcome(env: Env, id: number, extra: Partial<TaskRecord>): Promise<void> {
+  const sendStatus = extra.sendStatus || deriveSendStatus({ email: extra.emailStatus, telegram: extra.telegramStatus });
   await env.DB.prepare(
     `UPDATE tasks SET
       email_status = ?, telegram_status = ?, email_message_id = ?, telegram_message_id = ?,
       send_status = ?, error = ?
-     WHERE id = ?`,
+     WHERE id = ? AND team_id = ?`,
   )
     .bind(
       extra.emailStatus ?? null,
@@ -55,6 +51,7 @@ export async function updateTaskOutcome(
       sendStatus,
       extra.error ?? null,
       id,
+      env.TEAM_ID || DEFAULT_TEAM_ID,
     )
     .run();
 }
@@ -74,12 +71,19 @@ export interface TaskFilter {
   maxLimit?: number;
 }
 
-export function taskWhere(filter: Pick<TaskFilter, "projectId" | "status" | "from" | "to">): {
+export function taskWhere(
+  filter: Pick<TaskFilter, "projectId" | "status" | "from" | "to">,
+  teamId?: string,
+): {
   clause: string;
   binds: unknown[];
 } {
   const where: string[] = [];
   const binds: unknown[] = [];
+  if (teamId) {
+    where.push("team_id = ?");
+    binds.push(teamId);
+  }
   if (filter.projectId) {
     where.push("project_id = ?");
     binds.push(filter.projectId);
@@ -124,7 +128,7 @@ export function parseTaskIds(raw: unknown): number[] {
 }
 
 export async function listTasks(env: Env, filter: TaskFilter): Promise<{ items: TaskRecord[]; total: number }> {
-  const { clause, binds } = taskWhere(filter);
+  const { clause, binds } = taskWhere(filter, env.TEAM_ID);
   const totalRow = await env.DB.prepare(`SELECT COUNT(*) as n FROM tasks ${clause}`)
     .bind(...binds)
     .first<{ n: number }>();
@@ -135,9 +139,7 @@ export async function listTasks(env: Env, filter: TaskFilter): Promise<{ items: 
       : TASK_LIST_MAX;
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), cap) : TASK_PAGE_SIZE;
   const offset = Number.isFinite(filter.offset) ? Math.max(Math.floor(filter.offset ?? 0), 0) : 0;
-  const rows = await env.DB.prepare(
-    `SELECT * FROM tasks ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
-  )
+  const rows = await env.DB.prepare(`SELECT * FROM tasks ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
     .bind(...binds, limit, offset)
     .all();
   return {
@@ -151,11 +153,12 @@ export async function deleteTasks(env: Env, ids: number[]): Promise<number> {
   if (!unique.length) return 0;
   let deleted = 0;
   const chunkSize = 80;
+  const teamCondition = env.TEAM_ID ? " AND team_id = ?" : "";
   for (let i = 0; i < unique.length; i += chunkSize) {
     const chunk = unique.slice(i, i + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
-    const result = await env.DB.prepare(`DELETE FROM tasks WHERE id IN (${placeholders})`)
-      .bind(...chunk)
+    const result = await env.DB.prepare(`DELETE FROM tasks WHERE id IN (${placeholders})${teamCondition}`)
+      .bind(...chunk, ...(env.TEAM_ID ? [env.TEAM_ID] : []))
       .run();
     deleted += Number(result.meta?.changes || 0);
   }
@@ -171,26 +174,32 @@ export async function deleteTasksMatching(
   env: Env,
   filter: Pick<TaskFilter, "projectId" | "status" | "from" | "to">,
 ): Promise<number> {
-  const { clause, binds } = taskWhere(filter);
-  const result = await env.DB.prepare(`DELETE FROM tasks ${clause}`).bind(...binds).run();
+  const { clause, binds } = taskWhere(filter, env.TEAM_ID);
+  const result = await env.DB.prepare(`DELETE FROM tasks ${clause}`)
+    .bind(...binds)
+    .run();
   return Number(result.meta?.changes || 0);
 }
 
 export async function getTask(env: Env, id: number): Promise<TaskRecord | null> {
-  const row = await env.DB.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first();
+  const teamCondition = env.TEAM_ID ? " AND team_id = ?" : "";
+  const row = await env.DB.prepare(`SELECT * FROM tasks WHERE id = ?${teamCondition}`)
+    .bind(...(env.TEAM_ID ? [id, env.TEAM_ID] : [id]))
+    .first();
   return row ? rowToTask(row) : null;
 }
 
 export async function projectStats(env: Env, projectId: string) {
+  const teamCondition = env.TEAM_ID ? " AND team_id = ?" : "";
   const row = await env.DB.prepare(
     `SELECT
       COUNT(*) as total,
       SUM(CASE WHEN send_status = 'sent' THEN 1 ELSE 0 END) as sent,
       SUM(CASE WHEN send_status = 'partial' THEN 1 ELSE 0 END) as partial,
       SUM(CASE WHEN send_status = 'failed' THEN 1 ELSE 0 END) as failed
-     FROM tasks WHERE project_id = ?`,
+     FROM tasks WHERE project_id = ?${teamCondition}`,
   )
-    .bind(projectId)
+    .bind(...(env.TEAM_ID ? [projectId, env.TEAM_ID] : [projectId]))
     .first<{ total: number; sent: number; partial: number; failed: number }>();
   return {
     total: Number(row?.total || 0),
@@ -201,15 +210,22 @@ export async function projectStats(env: Env, projectId: string) {
 }
 
 export async function overviewStats(env: Env) {
+  const taskWhere = env.TEAM_ID ? " WHERE team_id = ?" : "";
+  const projectWhere = env.TEAM_ID ? " AND team_id = ?" : "";
+  const binds = env.TEAM_ID ? [env.TEAM_ID] : [];
   const tasks = await env.DB.prepare(
     `SELECT
       COUNT(*) as total,
       SUM(CASE WHEN send_status = 'sent' THEN 1 ELSE 0 END) as sent,
       SUM(CASE WHEN send_status = 'partial' THEN 1 ELSE 0 END) as partial,
       SUM(CASE WHEN send_status = 'failed' THEN 1 ELSE 0 END) as failed
-     FROM tasks`,
-  ).first<{ total: number; sent: number; partial: number; failed: number }>();
-  const projects = await env.DB.prepare("SELECT COUNT(*) as n FROM projects WHERE deleted = 0").first<{ n: number }>();
+     FROM tasks${taskWhere}`,
+  )
+    .bind(...binds)
+    .first<{ total: number; sent: number; partial: number; failed: number }>();
+  const projects = await env.DB.prepare(`SELECT COUNT(*) as n FROM projects WHERE deleted = 0${projectWhere}`)
+    .bind(...binds)
+    .first<{ n: number }>();
   return {
     projects: Number(projects?.n || 0),
     total: Number(tasks?.total || 0),
@@ -276,6 +292,7 @@ function rowToTask(row: Record<string, unknown>): TaskRecord {
   return {
     id: Number(row.id),
     projectId: String(row.project_id),
+    teamId: String(row.team_id || DEFAULT_TEAM_ID),
     source: String(row.source || ""),
     title: String(row.title || ""),
     content: String(row.content || ""),

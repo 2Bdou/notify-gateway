@@ -7,7 +7,11 @@ import type { AdminSession, Env } from "./types";
 const COOKIE = "ng_session";
 const TTL_SEC = 60 * 60 * 12;
 
-export async function createAdmin(env: Env, emailRaw: string, password: string): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+export async function createAdmin(
+  env: Env,
+  emailRaw: string,
+  password: string,
+): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
   const email = sanitizeEmail(emailRaw);
   if (!email) return { ok: false, error: "邮箱格式不正确" };
   const pwdErr = validatePassword(password);
@@ -35,10 +39,12 @@ export async function loginAdmin(
   const email = sanitizeEmail(emailRaw);
   if (!email) return { ok: false, error: "邮箱或密码错误" };
 
-  const kv = await env.NOTIFY_KV.get(`admin:${email}`, "json") as { password_hash?: string } | null;
+  const kv = (await env.NOTIFY_KV.get(`admin:${email}`, "json")) as { password_hash?: string } | null;
   let hash = kv?.password_hash;
   if (!hash) {
-    const row = await env.DB.prepare("SELECT password_hash FROM admins WHERE email = ?").bind(email).first<{ password_hash: string }>();
+    const row = await env.DB.prepare("SELECT password_hash FROM admins WHERE email = ?")
+      .bind(email)
+      .first<{ password_hash: string }>();
     hash = row?.password_hash;
   }
   if (!hash || !(await verifyPassword(password, hash))) {
@@ -56,10 +62,7 @@ export async function readSession(c: Context<{ Bindings: Env }>): Promise<AdminS
   const cookie = getCookie(c, COOKIE) || "";
   const token = bearer || cookie;
   if (!token) return null;
-  const payload = await verifyJwt<{ sub: string; iat: number; exp: number }>(
-    jwtSecret(c.env.JWT_SECRET),
-    token,
-  );
+  const payload = await verifyJwt<{ sub: string; iat: number; exp: number }>(jwtSecret(c.env.JWT_SECRET), token);
   if (!payload?.sub) return null;
   return { email: payload.sub, iat: payload.iat, exp: payload.exp };
 }

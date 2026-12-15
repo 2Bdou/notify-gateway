@@ -1,12 +1,25 @@
-export type Channel = "email" | "telegram";
-export type Level = "success" | "partial" | "failed";
+import type { Channel } from "./channels/names";
+
+export type { Channel };
+export type Level = "success" | "partial" | "failed" | "summary";
 export type ChannelStatus = "pending" | "sent" | "failed" | "skipped";
 export type SendStatus = "pending" | "sent" | "partial" | "failed";
 export type AccountStatus = "success" | "failed" | "partial";
+export type ApiScope = "team:read" | "project:write" | "notify:send" | "settings:manage";
+
+export interface ScheduledQueueMessage {
+  scheduleId: string;
+  taskId: number;
+}
 
 export interface Env {
   NOTIFY_KV: KVNamespace;
   DB: D1Database;
+  TEAM_ID?: string;
+  NOTIFY_QUEUE?: Queue<ScheduledQueueMessage>;
+  ANALYTICS?: AnalyticsEngineDataset;
+  METRICS_TOKEN?: string;
+  ALERT_PROJECT_ID?: string;
   JWT_SECRET?: string;
   KEY_HMAC_SECRET?: string;
   SMTP_HOST?: string;
@@ -20,6 +33,9 @@ export interface Env {
   APP_NAME?: string;
   RATE_LIMIT_IP?: string;
   RATE_LIMIT_PROJECT?: string;
+  RATE_LIMIT_WEBHOOK_IP?: string;
+  RATE_LIMIT_WEBHOOK_PROJECT?: string;
+  RATE_LIMIT_WEBHOOK_PROVIDER?: string;
 }
 
 export interface AccountDetail {
@@ -37,6 +53,12 @@ export interface NotifyData {
   details: AccountDetail[];
 }
 
+export interface RenderedPayload {
+  name: string;
+  format: "text" | "html" | "json";
+  content: string;
+}
+
 export interface NotifyPayload {
   source: string;
   title: string;
@@ -44,6 +66,7 @@ export interface NotifyPayload {
   level: Level;
   channel: Channel[];
   data: NotifyData;
+  rendered?: RenderedPayload;
 }
 
 export interface Project {
@@ -51,7 +74,10 @@ export interface Project {
   name: string;
   apiKey: string;
   apiKeyHash: string;
+  teamId: string;
+  scopes: ApiScope[];
   channels: Channel[];
+  template: Partial<Record<Channel, string>>;
   enabled: boolean;
   deleted: boolean;
   createdAt: string;
@@ -61,6 +87,7 @@ export interface Project {
 export interface TaskRecord {
   id: number;
   projectId: string;
+  teamId: string;
   source: string;
   title: string;
   content: string;

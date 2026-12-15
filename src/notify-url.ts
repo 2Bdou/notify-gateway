@@ -19,10 +19,7 @@ function usableHostname(hostname: string): boolean {
   if (!hostname) return false;
   if (hostname === "localhost") return true;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return true;
-  return (
-    hostname.includes(".") &&
-    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(hostname)
-  );
+  return hostname.includes(".") && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(hostname);
 }
 
 export function validatePublicHost(input: string): string | null {

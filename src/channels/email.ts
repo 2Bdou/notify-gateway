@@ -4,28 +4,44 @@ import type { ChannelResult, NotifyPayload } from "../types";
 import { withRetry } from "../rate-limit";
 import { emailHtml, emailSubject, emailText } from "./format";
 import { parseAuthMechanisms, pickAuthMechanism } from "./smtp-auth";
+import type { ConfigValidation } from "./types";
+
+export function mockResult(): ChannelResult {
+  return {
+    status: "sent",
+    messageId: `mock_email_${crypto.randomUUID()}`,
+    mock: true,
+  };
+}
+
+export function validateConfig(smtp: SmtpConfig): ConfigValidation {
+  const errors: string[] = [];
+  if (!smtp.host) errors.push("SMTP Host 必填");
+  if (!smtp.user) errors.push("SMTP 用户名必填");
+  if (!smtp.password) errors.push("SMTP 密码必填");
+  if (!["465", "587", "2525"].includes(smtp.port)) errors.push("SMTP 端口只支持 465 / 587 / 2525");
+  return { ok: errors.length === 0, errors };
+}
 
 export async function sendEmail(smtp: SmtpConfig, ready: boolean, payload: NotifyPayload): Promise<ChannelResult> {
-  if (!ready) {
-    return {
-      status: "sent",
-      messageId: `mock_email_${crypto.randomUUID()}`,
-      mock: true,
-    };
-  }
+  if (!ready) return mockResult();
 
   const mail = {
     from: smtp.from || smtp.user,
     to: smtp.to || smtp.user,
     subject: emailSubject(payload),
-    text: emailText(payload),
-    html: emailHtml(payload),
+    text: payload.rendered?.format === "text" ? payload.rendered.content : emailText(payload),
+    html: payload.rendered?.format === "html" ? payload.rendered.content : emailHtml(payload),
   };
 
-  return withRetry(async () => {
-    const messageId = await withTimeout(smtpSend(smtp, mail), 8000, "SMTP timeout");
-    return { status: "sent" as const, messageId };
-  }, 2, 200).catch((err: unknown) => ({
+  return withRetry(
+    async () => {
+      const messageId = await withTimeout(smtpSend(smtp, mail), 8000, "SMTP timeout");
+      return { status: "sent" as const, messageId };
+    },
+    2,
+    200,
+  ).catch((err: unknown) => ({
     status: "failed" as const,
     error: err instanceof Error ? err.message : String(err),
   }));
@@ -127,9 +143,7 @@ async function smtpSend(smtp: SmtpConfig, mail: Mail): Promise<string> {
     const mechanisms = parseAuthMechanisms(ehlo.text);
     const mechanism = pickAuthMechanism(mechanisms);
     if (!mechanism) {
-      throw new Error(
-        `SMTP 服务器不支持 AUTH PLAIN/LOGIN（服务器广播：${mechanisms.join(", ") || "无 AUTH"}）`,
-      );
+      throw new Error(`SMTP 服务器不支持 AUTH PLAIN/LOGIN（服务器广播：${mechanisms.join(", ") || "无 AUTH"}）`);
     }
 
     if (mechanism === "PLAIN") {

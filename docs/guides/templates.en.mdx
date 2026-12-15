@@ -1,0 +1,24 @@
+# Template syntax
+
+Project pages can override built-in templates per channel. Built-ins are `default-email`, `default-telegram`, `slack-blocks`, `discord-embed`, and `markdown-card`.
+
+## Variables and blocks
+
+```handlebars
+<h1>{{title}}</h1>
+{{#if data.failed}}Failures detected{{else}}All succeeded{{/if}}
+{{#each data.details}}{{@index}}. {{name}}: {{status}}{{/each}}
+```
+
+Double braces HTML-escape values; triple braces such as `{{{json title}}}` emit raw output. Slack and Discord custom templates must produce JSON objects.
+
+## Whitelisted helpers
+
+- `dateFormat value "YYYY-MM-DD HH:mm:ss"`
+- `truncate value 120`
+- `json value`
+- `mask secret`
+- `ifEq left right` or `{{ifEq left right yes no}}`
+- `join array ", "`
+
+The engine never evaluates JavaScript. It supports `if`, `unless`, `each`, `with`, `ifEq`, and `else`, with a bounded compilation cache.

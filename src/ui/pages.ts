@@ -1,8 +1,15 @@
+import { API_SCOPES } from "../auth/team";
+import { CHANNEL_LABELS, CHANNELS, EXTENDED_CHANNELS } from "../channels/names";
+import type { ExtendedChannel } from "../channels/names";
+import { CHANNEL_SETTING_FIELDS } from "../channels/settings-schema";
+import type { SettingField } from "../channels/settings-schema";
 import { maskKey } from "../projects";
-import type { PublicSettings } from "../settings";
-import type { Project, TaskRecord } from "../types";
+import type { DeadLetterRecord, DeliveryAttemptRecord } from "../scheduler/retry";
+import type { PublicIntegration, PublicSettings } from "../settings";
+import type { Channel, Project, TaskRecord } from "../types";
 import { attr, esc } from "./escape";
 import { layout } from "./layout";
+import { templateEditor } from "./template-editor";
 
 export function loginPage(opts?: { error?: string; next?: string }): string {
   return layout({
@@ -111,8 +118,8 @@ export function projectsPage(email: string, projects: Project[], flash?: string)
         <form method="post" action="/api/projects">
           <div class="create-bar">
             <div class="field"><label>项目名称</label><input name="name" required placeholder="例如 puratya-renew"></div>
-            <label class="chk"><input type="checkbox" name="channel_email" value="1" checked> 邮件</label>
-            <label class="chk"><input type="checkbox" name="channel_telegram" value="1" checked> Telegram</label>
+            ${channelCheckboxes(["email", "telegram"])}
+            ${scopeCheckboxes(["notify:send"])}
             <button type="submit">新建项目</button>
           </div>
         </form>
@@ -134,9 +141,7 @@ export function projectDetailPage(
   opts: { revealedKey?: string; notifyUrl: string },
 ): string {
   const token = opts.revealedKey || "";
-  const secrets = token
-    ? `NOTIFY_URL=${opts.notifyUrl}\nNOTIFY_TOKEN=${token}`
-    : `NOTIFY_URL=${opts.notifyUrl}`;
+  const secrets = token ? `NOTIFY_URL=${opts.notifyUrl}\nNOTIFY_TOKEN=${token}` : `NOTIFY_URL=${opts.notifyUrl}`;
   const tokenBox = token
     ? `<div class="copyrow"><div class="keybox mono">${esc(token)}</div>
         <button type="button" class="ghost" data-copy="${attr(token)}">复制</button></div>
@@ -190,11 +195,11 @@ export function projectDetailPage(
             <div class="field">
               <label>通道与开关</label>
               <div class="channels">
-                <label class="chk"><input type="checkbox" name="channel_email" ${project.channels.includes("email") ? "checked" : ""}> 邮件</label>
-                <label class="chk"><input type="checkbox" name="channel_telegram" ${project.channels.includes("telegram") ? "checked" : ""}> Telegram</label>
+                ${channelCheckboxes(project.channels)}
                 <label class="chk"><input type="checkbox" name="enabled" ${project.enabled ? "checked" : ""}> 允许上报</label>
               </div>
             </div>
+            <div class="field"><label>API Key 作用域</label><div class="channels">${scopeCheckboxes(project.scopes || ["notify:send"])}</div></div>
             <div class="tight-actions">
               <button type="submit">保存</button>
             </div>
@@ -209,7 +214,8 @@ export function projectDetailPage(
             </form>
           </div>
         </div>
-      </div>`,
+      </div>
+      ${templateEditor(project)}`,
   });
 }
 
@@ -232,9 +238,7 @@ export function tasksPage(
   const offset = query.offset && query.offset > 0 ? query.offset : 0;
   const qs = taskQueryParams(query);
   const hasFilter = Boolean(query.projectId || query.status || query.from || query.to);
-  const banner = flash
-    ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>`
-    : "";
+  const banner = flash ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>` : "";
   const from = offset + 1;
   const to = Math.min(offset + items.length, total);
   const range = total ? `${from}-${to}` : "0";
@@ -268,6 +272,7 @@ export function taskDetailPage(
   email: string,
   task: TaskRecord,
   projectName: string,
+  timeline: { attempts: DeliveryAttemptRecord[]; deadLetters: DeadLetterRecord[] } = { attempts: [], deadLetters: [] },
 ): string {
   const details = (task.data?.details || [])
     .map(
@@ -277,6 +282,18 @@ export function taskDetailPage(
         <td><span class="badge ${d.status}">${esc(d.status)}</span></td>
         <td>${esc(d.error || d.message || "")}</td>
       </tr>`,
+    )
+    .join("");
+  const attemptRows = timeline.attempts
+    .map(
+      (attempt) =>
+        `<tr><td>${esc(fmtTime(attempt.createdAt))}</td><td>${esc(attempt.channel)}</td><td>${attempt.attempt}</td><td><span class="badge ${attempt.status}">${esc(attempt.status)}</span></td><td>${attempt.latencyMs}ms</td><td>${esc(attempt.nextRunAt ? fmtTime(attempt.nextRunAt) : "—")}</td><td>${esc(attempt.error || "")}</td></tr>`,
+    )
+    .join("");
+  const deadRows = timeline.deadLetters
+    .map(
+      (dead) =>
+        `<tr><td>${esc(fmtTime(dead.createdAt))}</td><td>${esc(dead.channel)}</td><td>${dead.attempt}</td><td>${esc(dead.reason)}</td></tr>`,
     )
     .join("");
 
@@ -296,6 +313,9 @@ export function taskDetailPage(
           <span>发送 <b>${esc(task.sendStatus)}</b></span>
           <span>邮件 <b>${esc(task.emailStatus || "无")}</b></span>
           <span>Telegram <b>${esc(task.telegramStatus || "无")}</b></span>
+          <form method="post" action="/api/tasks/${task.id}/resend">
+            <button class="ghost" type="submit">手动重发</button>
+          </form>
           <form method="post" action="/api/tasks/${task.id}" onsubmit="return confirm('确定删除这条任务？删除后不可恢复。')">
             <button class="danger" type="submit">删除任务</button>
           </form>
@@ -313,6 +333,14 @@ export function taskDetailPage(
             ? `<table><thead><tr><th>账号</th><th>ID</th><th>状态</th><th>说明</th></tr></thead><tbody>${details}</tbody></table>`
             : `<div class="empty">这次上报没有账号明细。</div>`
         }
+      </div>
+      <div class="card mb">
+        <strong>重试时间线</strong>
+        ${attemptRows ? `<table><thead><tr><th>时间</th><th>通道</th><th>尝试</th><th>状态</th><th>耗时</th><th>下次执行</th><th>错误</th></tr></thead><tbody>${attemptRows}</tbody></table>` : `<div class="empty">还没有投递尝试记录。</div>`}
+      </div>
+      <div class="card">
+        <strong>死信原因</strong>
+        ${deadRows ? `<table><thead><tr><th>时间</th><th>通道</th><th>尝试</th><th>原因</th></tr></thead><tbody>${deadRows}</tbody></table>` : `<div class="empty">该任务没有死信记录。</div>`}
       </div>`,
   });
 }
@@ -323,9 +351,7 @@ export function settingsPage(
   flash?: { kind: "ok" | "err"; text: string },
   extras?: { notifyUrl: string },
 ): string {
-  const banner = flash
-    ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>`
-    : "";
+  const banner = flash ? `<div class="${flash.kind === "ok" ? "okflash" : "badflash"}">${esc(flash.text)}</div>` : "";
   const notifyUrl = extras?.notifyUrl || "";
   return layout({
     title: "设置",
@@ -333,7 +359,7 @@ export function settingsPage(
     active: "/settings",
     body: `
       <h1>系统设置</h1>
-      <p class="sub">整站一份 SMTP 和 Telegram。项目页只控制通道开关。JWT / HMAC 仍在 Cloudflare Secret。</p>
+      <p class="sub">统一配置 12 个通知通道。项目页控制通道开关，密钥只以掩码展示，留空不会覆盖已保存值。</p>
       ${banner}
       <div class="card mb">
         <form method="post" action="/api/settings">
@@ -399,8 +425,64 @@ export function settingsPage(
             </div>
           </form>
         </div>
+        ${EXTENDED_CHANNELS.map((channel) => integrationSettingsCard(channel, settings.integrations[channel])).join("")}
       </div>`,
   });
+}
+
+function integrationSettingsCard(channel: ExtendedChannel, settings: PublicIntegration): string {
+  const fields = CHANNEL_SETTING_FIELDS[channel].map((field) => integrationField(channel, field, settings)).join("");
+  return `<div class="card" id="settings-${channel}">
+    <strong>${esc(CHANNEL_LABELS[channel])}</strong>
+    <p class="hint">${settings.ready ? "配置完整，上报会真实发送。" : "未配齐必填项时走 mock，不会向外部服务发请求。"}</p>
+    <form method="post" action="/api/settings">
+      ${fields}
+      <div class="row">
+        <button type="submit">保存${esc(CHANNEL_LABELS[channel])}设置</button>
+        <button class="ghost" type="submit" formaction="/api/settings/test-${channel}">发送测试消息</button>
+      </div>
+    </form>
+  </div>`;
+}
+
+function integrationField(channel: ExtendedChannel, field: SettingField, settings: PublicIntegration): string {
+  const name = `${channel}_${field.key}`;
+  const value = settings.fields[field.key] || "";
+  const masked = settings.secretSet[field.key] ? `<span class="mono">已保存 ${esc(value)}</span>` : "";
+  const label = `<label>${esc(field.label)} ${masked}</label>`;
+  const placeholder = field.secret && settings.secretSet[field.key] ? "留空则不修改" : field.placeholder || "";
+  let input: string;
+  if (field.kind === "select") {
+    const options = (field.options || [])
+      .map(
+        (option) =>
+          `<option value="${attr(option.value)}" ${value === option.value ? "selected" : ""}>${esc(option.label)}</option>`,
+      )
+      .join("");
+    input = `<select name="${attr(name)}">${options}</select>`;
+  } else if (field.kind === "textarea") {
+    input = `<textarea name="${attr(name)}" rows="4" placeholder="${attr(placeholder)}" autocomplete="off">${field.secret ? "" : esc(value)}</textarea>`;
+  } else {
+    input = `<input name="${attr(name)}" type="${field.kind === "password" ? "password" : "text"}" value="${field.secret ? "" : attr(value)}" placeholder="${attr(placeholder)}" autocomplete="${field.secret ? "new-password" : "off"}">`;
+  }
+  const clear = field.secret
+    ? `<label class="chk gap"><input type="checkbox" name="clear_${attr(name)}" value="1"> 清除已保存的${esc(field.label)}</label>`
+    : "";
+  return `<div class="field">${label}${input}</div>${clear}`;
+}
+
+function channelCheckboxes(selected: Channel[]): string {
+  return CHANNELS.map(
+    (channel) =>
+      `<label class="chk"><input type="checkbox" name="channel_${channel}" value="1" ${selected.includes(channel) ? "checked" : ""}> ${esc(CHANNEL_LABELS[channel])}</label>`,
+  ).join("");
+}
+
+function scopeCheckboxes(selected: Project["scopes"]): string {
+  return API_SCOPES.map(
+    (scope) =>
+      `<label class="chk"><input type="checkbox" name="scope_${scope.replace(":", "_")}" value="1" ${selected.includes(scope) ? "checked" : ""}> ${scope}</label>`,
+  ).join("");
 }
 
 function taskQueryParams(query: {
@@ -419,7 +501,13 @@ function taskQueryParams(query: {
   return qs;
 }
 
-function taskFilterHiddens(query: { projectId?: string; status?: string; from?: string; to?: string; offset?: number }): string {
+function taskFilterHiddens(query: {
+  projectId?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+  offset?: number;
+}): string {
   const pairs: Array<[string, string | undefined]> = [
     ["project_id", query.projectId],
     ["status", query.status],
@@ -475,7 +563,8 @@ function taskTable(
   const pager = taskPager(query, total, opts.limit || 50, opts.offset || 0, opts.range || "0");
   const rowForms = items
     .map(
-      (t) => `<form id="del-task-${t.id}" method="post" action="/api/tasks/${t.id}" onsubmit="return confirm('确定删除这条任务？删除后不可恢复。')">${hiddens}</form>`,
+      (t) =>
+        `<form id="del-task-${t.id}" method="post" action="/api/tasks/${t.id}" onsubmit="return confirm('确定删除这条任务？删除后不可恢复。')">${hiddens}</form>`,
     )
     .join("");
 

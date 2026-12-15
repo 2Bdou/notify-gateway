@@ -1,0 +1,16 @@
+# Team management
+
+Projects, tasks, webhooks, and channel settings are isolated per team. Existing data is assigned to `team_default` during migration.
+
+## Roles
+
+| Role   | Permissions                                                     |
+| ------ | --------------------------------------------------------------- |
+| owner  | Full access, including team soft deletion                       |
+| admin  | Team, project, and settings management                          |
+| member | Project writes and notification sending; no settings management |
+| viewer | Read-only access                                                |
+
+The last owner cannot be demoted or removed. Team soft deletion disables projects and invalidates their cached API key mappings.
+
+Invites expire after seven days, can be revoked, and are single-use. Project API keys also have `team:read`, `project:write`, `notify:send`, and `settings:manage` scopes. The notification endpoint requires `notify:send`.

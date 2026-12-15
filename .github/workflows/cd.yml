@@ -1,0 +1,58 @@
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [dev, staging, prod]
+      image_tag:
+        description: Image tag or Worker version
+        required: true
+        default: main
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm install
+      - name: Deploy 10 percent
+        run: node scripts/canary.mjs --stage 10
+        env:
+          DEPLOY_COMMAND: npx wrangler deploy --env ${{ github.event.inputs.environment || 'dev' }}
+          ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
+          METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+      - name: Wait for metrics
+        run: node scripts/canary.mjs --check-only
+        env:
+          ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
+          METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+      - name: Deploy 50 percent
+        run: node scripts/canary.mjs --stage 50
+        env:
+          DEPLOY_COMMAND: npx wrangler deploy --env ${{ github.event.inputs.environment || 'dev' }}
+          ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
+          METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+      - name: Wait for metrics
+        run: node scripts/canary.mjs --check-only
+        env:
+          ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
+          METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+      - name: Deploy 100 percent
+        run: node scripts/canary.mjs --stage 100
+        env:
+          DEPLOY_COMMAND: npx wrangler deploy --env ${{ github.event.inputs.environment || 'dev' }}
+          ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
+          METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}

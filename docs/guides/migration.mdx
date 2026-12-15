@@ -1,0 +1,20 @@
+# 迁移指南
+
+## 从 0001 升级
+
+按顺序应用 D1 migrations：
+
+```bash
+npm run db:migrate:local
+npm run db:migrate
+```
+
+- `0002`：项目模板。
+- `0003`：投递尝试、死信、调度和批量表。
+- `0004`：入站 Webhook。
+- `0005`：团队、成员、邀请、审计及默认团队回填。
+- `0006`：指标事件。
+
+`schema.sql` 仅用于全新环境，不能替代已有数据库的 migrations。生产发布先备份 D1，再执行迁移，最后部署 Worker。
+
+旧项目默认加入 `team_default`，旧 API Key 默认只有 `notify:send`。旧 `/api/notify` 同步响应保持兼容；显式调度参数才会返回 202。
