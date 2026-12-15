@@ -34,25 +34,35 @@ jobs:
           DEPLOY_COMMAND: npx wrangler deploy --env ${{ github.event.inputs.environment || 'dev' }}
           ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
           METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Wait for metrics
         run: node scripts/canary.mjs --check-only
         env:
           ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
           METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy 50 percent
         run: node scripts/canary.mjs --stage 50
         env:
           DEPLOY_COMMAND: npx wrangler deploy --env ${{ github.event.inputs.environment || 'dev' }}
           ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
           METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Wait for metrics
         run: node scripts/canary.mjs --check-only
         env:
           ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
           METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy 100 percent
         run: node scripts/canary.mjs --stage 100
         env:
           DEPLOY_COMMAND: npx wrangler deploy --env ${{ github.event.inputs.environment || 'dev' }}
           ROLLBACK_COMMAND: npx wrangler rollback --env ${{ github.event.inputs.environment || 'dev' }}
           METRICS_URL: ${{ secrets.CANARY_METRICS_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
