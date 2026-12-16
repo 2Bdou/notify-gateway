@@ -91,7 +91,7 @@ const skip = `<a class="skip" href="#content">跳到内容</a>`;
 const mark = `<span class="mark" aria-hidden="true"></span>`;
 
 const favicon =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c19'/%3E%3Cpath d='M8 11.5h16M8 16h16M8 20.5h10' stroke='%23f4f3ee' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E";
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c19'/%3E%3Cpath d='M6 9h20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z' fill='none' stroke='%23f4f3ee' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M10 6v4M22 6v4' stroke='%23f4f3ee' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M16 14a5 5 0 0 1 5 5M16 14a5 5 0 0 0-5 5' stroke='%237dd3fc' stroke-width='1.2' stroke-linecap='round' opacity='0.7'/%3E%3Cpath d='M16 17a9 9 0 0 1 9 9M16 17a9 9 0 0 0-9 9' stroke='%237dd3fc' stroke-width='1' stroke-linecap='round' opacity='0.4'/%3E%3C/svg%3E";
 
 const copyScript = `<script>
 document.querySelectorAll("[data-copy]").forEach((btn) => {
